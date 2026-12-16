@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // GitHub sets the build number, so each new APK counts as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.7.$versionCode"
+        versionName = "0.8.$versionCode"
     }
 
     buildFeatures { compose = true }

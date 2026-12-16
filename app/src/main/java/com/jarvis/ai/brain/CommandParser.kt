@@ -10,9 +10,15 @@ sealed interface Command {
     data object Battery : Command
     data object Camera : Command
     data class Settings(val page: Page) : Command
+    data class Call(val name: String) : Command
+    data class Dial(val number: String) : Command
+    data class WhatsApp(val name: String, val message: String) : Command
+    data class Share(val kind: Media) : Command
     data object Refused : Command
     data object Unknown : Command
 }
+
+enum class Media { PHOTO, VIDEO, ANY }
 
 enum class Page { MAIN, WIFI, BLUETOOTH, DISPLAY, SOUND, BATTERY }
 
@@ -27,8 +33,57 @@ object CommandParser {
     private val reminderWords =
         Regex("""\b(remind me|reminder|remind|yaad dilana|yaad dila do|yaad dilao|set|lagao|karo|in|to|baad|mein|me|after|ka|ki|ke)\b""")
 
+    private val messageHindi = Regex(
+        """^(?:whatsapp (?:pe|par) )?(.+?) ko (?:whatsapp|message|msg)(?: (?:pe|par))?(?: (?:message|msg))?""" +
+            """(?: (?:karo|kar do|kardo|bhejo|bhej do|likho))?(?: (?:ki|that))?(?: (.*))?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val messageEnglish = Regex(
+        """^(?:send )?(?:a )?(?:whatsapp|message)(?: message)? (?:to )?(.+?)(?: (?:saying|that|ki) (.*))?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val callHindi =
+        Regex("""^(.+?) ko (?:call|phone)(?: (?:karo|kar do|kardo|lagao|laga do|kijiye))?$""")
+    private val callEnglish = Regex("""^(?:please )?(?:call|phone|dial) (.+)$""")
+
+    /** Calls, messages and sharing. Returns null when the text is about something else. */
+    private fun comms(original: String): Command? {
+        val lower = original.lowercase()
+        // Words after "ki" or "that" are the message itself, which may contain "nahi".
+        val head = lower.split(Regex(""" (?:ki|that|saying) """))[0]
+        if ("remind" in head || "yaad dila" in head) return null
+        val refused = negation.containsMatchIn(head)
+
+        if ("whatsapp" in lower && Regex("""\bcall\b""").containsMatchIn(head)) {
+            val name = Regex("""^(?:whatsapp (?:pe|par) )?(.+?) ko """).find(lower)?.groupValues?.get(1)
+            if (name != null) return if (refused) Command.Refused else Command.WhatsApp(name, "")
+        }
+        (messageHindi.find(original) ?: messageEnglish.find(original))?.let {
+            if (refused) return Command.Refused
+            return Command.WhatsApp(it.groupValues[1].lowercase().trim(), it.groupValues[2].trim())
+        }
+        val isShare = Regex("""\b(share|bhejo|bhej do|send)\b""").containsMatchIn(lower)
+        val photo = Regex("""\b(photo|photos|image|pic)\b""").containsMatchIn(lower)
+        val video = Regex("""\bvideo\b""").containsMatchIn(lower)
+        if (isShare && (photo || video)) {
+            if (refused) return Command.Refused
+            return Command.Share(if (photo && video) Media.ANY else if (video) Media.VIDEO else Media.PHOTO)
+        }
+        (callHindi.find(lower) ?: callEnglish.find(lower))?.let {
+            if (refused) return Command.Refused
+            val who = it.groupValues[1].trim()
+            val digits = who.replace(" ", "").replace("-", "")
+            return if (Regex("""\+?\d{3,15}""").matches(digits)) Command.Dial(digits) else Command.Call(who)
+        }
+        return null
+    }
+
     fun parse(input: String): Command {
         val text = input.lowercase().trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")
+
+        // Reminders come first when a time is given: "call mom in 2 hours" is not a call now.
+        val original = input.trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")
+        if (!(duration.containsMatchIn(text) && "remind" in text)) comms(original)?.let { return it }
 
         // "alarm mat lagao" must never set an alarm.
         if (negation.containsMatchIn(text)) return Command.Refused

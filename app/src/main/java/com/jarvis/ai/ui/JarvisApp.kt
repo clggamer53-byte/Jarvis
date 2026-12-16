@@ -5,10 +5,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import com.jarvis.ai.brain.Command
 import com.jarvis.ai.tools.PhoneTools
+import com.jarvis.ai.tools.CommsTools
+import com.jarvis.ai.tools.Contact
+import com.jarvis.ai.tools.Contacts
+import com.jarvis.ai.brain.Media
+import com.jarvis.ai.Confirm
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,7 +63,58 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    fun granted(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    val askContacts = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    // The system photo picker: JARVIS only gets the one file you choose.
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { file ->
+        val result = if (file == null) "Kuch share nahi kiya."
+        else CommsTools.share(context, file, context.contentResolver.getType(file) ?: "*/*")
+        model.report("Share file", result)
+    }
+
+    var waitingCall by remember { mutableStateOf<Contact?>(null) }
+    val askCall = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { allowed ->
+        waitingCall?.let { model.report("Call ${it.name}", CommsTools.call(context, it, allowed)) }
+        waitingCall = null
+    }
+
+    fun prepare(name: String, message: String?): String {
+        if (!granted(Manifest.permission.READ_CONTACTS)) {
+            askContacts.launch(Manifest.permission.READ_CONTACTS)
+            return "Abhi kuch nahi kiya. Contacts permission Allow karo, phir command dobara bolo."
+        }
+        val found = Contacts.find(context, name)
+        if (found.isEmpty()) return "\"$name\" contacts mein nahi mila. Wahi naam bolo jo save hai."
+        model.confirm = Confirm(found, message)
+        return "Screen par naam check karke tap karo."
+    }
+
     fun run(command: Command): String {
+        model.confirm = null
+        when (command) {
+            is Command.Call -> return prepare(command.name, null)
+            is Command.WhatsApp -> return prepare(command.name, command.message)
+            is Command.Dial -> return CommsTools.dial(context, command.number)
+            is Command.Share -> {
+                val type = when (command.kind) {
+                    Media.PHOTO -> ActivityResultContracts.PickVisualMedia.ImageOnly
+                    Media.VIDEO -> ActivityResultContracts.PickVisualMedia.VideoOnly
+                    Media.ANY -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                }
+                picker.launch(PickVisualMediaRequest(type))
+                return "File chuno."
+            }
+            else -> Unit
+        }
         // Reminders need notification permission on Android 13 and newer.
         if (command is Command.Reminder && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -117,6 +174,28 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
 
     // The phone's Back button returns to Home first.
     BackHandler(enabled = tab != Tab.HOME) { open(Tab.HOME) }
+
+    model.confirm?.let { pending ->
+        ConfirmDialog(
+            confirm = pending,
+            onChoose = { contact ->
+                model.confirm = null
+                val message = pending.message
+                if (message != null) {
+                    model.report("WhatsApp ${contact.name}", CommsTools.whatsApp(context, contact, message))
+                } else if (granted(Manifest.permission.CALL_PHONE)) {
+                    model.report("Call ${contact.name}", CommsTools.call(context, contact, true))
+                } else {
+                    waitingCall = contact
+                    askCall.launch(Manifest.permission.CALL_PHONE)
+                }
+            },
+            onCancel = {
+                model.confirm = null
+                model.report("Cancel", "Cancel kar diya. Kuch nahi hua.")
+            }
+        )
+    }
 
     Scaffold(
         bottomBar = {

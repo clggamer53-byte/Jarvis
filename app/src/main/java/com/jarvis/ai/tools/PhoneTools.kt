@@ -38,6 +38,9 @@ class PhoneTools(private val context: Context) {
                 start(Intent(action(command.page)))
                 "Settings khol di. Change aapko khud karna hoga."
             }
+            // These need confirmation or a file picker, so the screen handles them.
+            is Command.Call, is Command.Dial, is Command.WhatsApp, is Command.Share ->
+                error("Handled in JarvisApp")
             Command.Refused -> "Theek hai, maine kuch nahi kiya."
             Command.Unknown -> "Ye abhi samajh nahi aaya. Try karo: battery, camera kholo, " +
                 "open youtube, wifi settings, 10 minute baad chai yaad dilana."

@@ -1,6 +1,7 @@
 package com.jarvis.ai
 
 import com.jarvis.ai.brain.Command
+import com.jarvis.ai.brain.Media
 import com.jarvis.ai.brain.CommandParser.parse
 import com.jarvis.ai.brain.Page
 import org.junit.Assert.assertEquals
@@ -19,6 +20,26 @@ class CommandParserTest {
 
     @Test fun reminders() {
         assertEquals(Command.Reminder(10, "chai"), parse("10 minute baad chai yaad dilana"))
+        assertEquals(Command.Reminder(120, "call mom"), parse("remind me to call mom in 2 hours"))
+    }
+
+    @Test fun callsAndMessages() {
+        assertEquals(Command.Call("papa"), parse("Papa ko call karo"))
+        assertEquals(Command.Call("rahul sharma"), parse("call Rahul Sharma"))
+        assertEquals(Command.Dial("9876543210"), parse("dial 98765 43210"))
+        assertEquals(Command.Refused, parse("Papa ko call mat karo"))
+        assertEquals(
+            Command.WhatsApp("papa", "main late aaunga"),
+            parse("Papa ko WhatsApp karo ki main late aaunga")
+        )
+        assertEquals(
+            Command.WhatsApp("mummy", "aaj nahi aaunga"),
+            parse("Mummy ko message bhejo ki aaj nahi aaunga")
+        )
+        assertEquals(Command.Refused, parse("Papa ko message mat bhejo"))
+        assertEquals(Command.WhatsApp("papa", ""), parse("Papa ko WhatsApp video call karo"))
+        assertEquals(Command.Share(Media.PHOTO), parse("photo share karo"))
+        assertEquals(Command.OpenApp("whatsapp"), parse("WhatsApp kholo"))
         assertEquals(Command.Reminder(120, "call mom"), parse("remind me to call mom in 2 hours"))
     }
 
