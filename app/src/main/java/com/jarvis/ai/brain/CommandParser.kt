@@ -39,7 +39,7 @@ object CommandParser {
         RegexOption.IGNORE_CASE
     )
     private val messageEnglish = Regex(
-        """^(?:send )?(?:a )?(?:whatsapp|message)(?: message)? (?:to )?(.+?)(?: (?:saying|that|ki) (.*))?$""",
+        """^(?:send )?(?:a )?(?:whatsapp|message)(?: message)? to (.+?)(?: (?:saying|that|ki) (.*))?$""",
         RegexOption.IGNORE_CASE
     )
     private val callHindi =
