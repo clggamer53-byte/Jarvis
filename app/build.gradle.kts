@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // GitHub sets the build number, so each new APK counts as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.3.$versionCode"
+        versionName = "0.6.$versionCode"
     }
 
     buildFeatures { compose = true }
@@ -27,6 +27,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.10.1")

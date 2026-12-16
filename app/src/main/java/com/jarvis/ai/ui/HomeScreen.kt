@@ -50,7 +50,7 @@ fun HomeScreen(listening: Boolean, onMicClick: () -> Unit) {
         Waveform(active = listening)
         Spacer(Modifier.height(12.dp))
         Text(
-            if (listening) "Animation preview. The microphone is not on yet." else "Tap the button",
+            if (listening) "Animation preview. The microphone is not on yet." else "Commands Chat mein type karo",
             color = Color.Gray,
             fontSize = 13.sp,
             textAlign = TextAlign.Center

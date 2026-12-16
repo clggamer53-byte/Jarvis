@@ -5,8 +5,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import com.jarvis.ai.brain.Command
+import com.jarvis.ai.brain.CommandParser
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
+
+data class Task(val command: String, val result: String)
 
 /** Holds what the screens show. It survives screen rotation, but not closing the app. */
 class JarvisViewModel : ViewModel() {
@@ -14,10 +18,10 @@ class JarvisViewModel : ViewModel() {
         private set
 
     val messages = mutableStateListOf(
-        ChatMessage("Namaste! I am JARVIS. My AI brain is added in Phase 4.", fromUser = false)
+        ChatMessage("Namaste! Try karo: battery, camera kholo, subah 7 baje alarm lagao.", fromUser = false)
     )
 
-    val history = mutableStateListOf<String>()
+    val history = mutableStateListOf<Task>()
 
     /** Phase 3 only animates. The real microphone is added in Phase 5. */
     fun toggleListening() {
@@ -28,12 +32,14 @@ class JarvisViewModel : ViewModel() {
         listening = false
     }
 
-    fun send(text: String) {
+    /** Understands the text, runs it, and reports what really happened. */
+    fun send(text: String, run: (Command) -> String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         messages.add(ChatMessage(clean, fromUser = true))
-        messages.add(ChatMessage("I can't answer yet. Claude is connected in Phase 4.", fromUser = false))
-        history.add(0, clean)
+        val result = run(CommandParser.parse(clean))
+        messages.add(ChatMessage(result, fromUser = false))
+        history.add(0, Task(clean, result))
     }
 
     fun clearAll() {

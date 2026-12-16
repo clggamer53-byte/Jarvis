@@ -1,0 +1,104 @@
+package com.jarvis.ai.brain
+
+/** Everything JARVIS can do without Claude. */
+sealed interface Command {
+    data class OpenApp(val name: String) : Command
+    data class Website(val url: String) : Command
+    data class Alarm(val hour: Int, val minute: Int) : Command
+    data object ShowAlarms : Command
+    data class Reminder(val minutes: Int, val message: String) : Command
+    data object Battery : Command
+    data object Camera : Command
+    data class Settings(val page: Page) : Command
+    data object Refused : Command
+    data object Unknown : Command
+}
+
+enum class Page { MAIN, WIFI, BLUETOOTH, DISPLAY, SOUND, BATTERY }
+
+/** Simple keyword rules for English and Hinglish. Claude replaces this later. */
+object CommandParser {
+    private val negation = Regex("""\b(mat|don'?t|do not|nahi|nahin)\b""")
+    private val duration = Regex("""(\d{1,4})\s*(minutes|minute|mins|min|ghante|ghanta|hours|hour|hr)\b""")
+    private val clock = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?![\w])""")
+    private val website = Regex("""\b((?:https?://)?(?:[a-z0-9-]+\.)+(?:com|in|org|net|io|ai)(?:/\S*)?)(?![\w.])""")
+    private val openBefore = Regex("""^(?:please )?(?:open|launch|start) (.+)$""")
+    private val openAfter = Regex("""^(.+?) (?:kholo|khol do|kholdo|khol|open karo|open kar do|chalao|chalu karo)$""")
+    private val reminderWords =
+        Regex("""\b(remind me|reminder|remind|yaad dilana|yaad dila do|yaad dilao|set|lagao|karo|in|to|baad|mein|me|after|ka|ki|ke)\b""")
+
+    fun parse(input: String): Command {
+        val text = input.lowercase().trim().trimEnd('.', '!', '?').replace(Regex("""\s+"""), " ")
+
+        // "alarm mat lagao" must never set an alarm.
+        if (negation.containsMatchIn(text)) return Command.Refused
+
+        val wait = duration.find(text)
+        val wantsReminder = "remind" in text || "yaad dila" in text ||
+            (wait != null && ("alarm" in text || "timer" in text))
+        if (wantsReminder) return reminder(text, wait)
+
+        if ("alarm" in text) return alarm(text)
+
+        website.find(text)?.let {
+            val address = it.groupValues[1]
+            return Command.Website(if (address.startsWith("http")) address else "https://$address")
+        }
+
+        settingsPage(text)?.let { return Command.Settings(it) }
+        if ("battery" in text) return Command.Battery
+        if (Regex("""\bcamera\b""").containsMatchIn(text)) return Command.Camera
+
+        val app = openBefore.find(text) ?: openAfter.find(text)
+        if (app != null) return Command.OpenApp(app.groupValues[1].removeSuffix(" app").trim())
+        return Command.Unknown
+    }
+
+    private fun settingsPage(text: String): Page? {
+        val asked = "setting" in text
+        return when {
+            "wifi" in text || "wi-fi" in text -> Page.WIFI
+            "bluetooth" in text -> Page.BLUETOOTH
+            "brightness" in text || (asked && "display" in text) -> Page.DISPLAY
+            "volume" in text || (asked && "sound" in text) -> Page.SOUND
+            asked && "battery" in text -> Page.BATTERY
+            asked -> Page.MAIN
+            else -> null
+        }
+    }
+
+    private fun reminder(text: String, wait: MatchResult?): Command {
+        if (wait == null) return Command.Unknown
+        val number = wait.groupValues[1].toInt()
+        val unit = wait.groupValues[2]
+        val minutes = if (unit.startsWith("h") || unit.startsWith("g")) number * 60 else number
+        if (minutes !in 1..10080) return Command.Unknown
+        val message = text.replace(wait.value, " ")
+            .replace(reminderWords, " ")
+            .replace(Regex("""\b(alarm|timer|lagana|dena)\b"""), " ")
+            .replace(Regex("""\s+"""), " ").trim()
+        return Command.Reminder(minutes, message.ifEmpty { "Reminder" })
+    }
+
+    private fun alarm(text: String): Command {
+        if (Regex("""\b(band|cancel|delete|hatao|off|dikhao|show)\b""").containsMatchIn(text)) {
+            return Command.ShowAlarms
+        }
+        val match = clock.find(text) ?: return Command.ShowAlarms
+        var hour = match.groupValues[1].toInt()
+        val minute = match.groupValues[2].ifEmpty { "0" }.toInt()
+        val half = match.groupValues[3].replace(".", "")
+        val morning = half == "am" || "subah" in text || "morning" in text
+        val night = "raat" in text || "night" in text
+        val later = half == "pm" || night ||
+            listOf("shaam", "sham", "dopahar", "evening", "afternoon").any { it in text }
+
+        if (hour > 23 || minute > 59) return Command.Unknown
+        if (hour == 12 && (half == "am" || night)) hour = 0
+        else if (later && !morning && hour in 1..11) {
+            // "raat 2 baje" means 2 AM, not 2 PM.
+            if (!(night && half.isEmpty() && hour <= 4)) hour += 12
+        }
+        return Command.Alarm(hour, minute)
+    }
+}
