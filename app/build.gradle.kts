@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // GitHub sets the build number, so each new APK counts as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.2.$versionCode"
+        versionName = "0.3.$versionCode"
     }
 
     buildFeatures { compose = true }
@@ -34,4 +34,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation-core")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 }
