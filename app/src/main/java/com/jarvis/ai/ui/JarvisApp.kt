@@ -25,6 +25,11 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.jarvis.ai.voice.VoiceController
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,8 +70,48 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         return PhoneTools(context).run(command)
     }
 
+    val voice = remember {
+        lateinit var controller: VoiceController
+        controller = VoiceController(
+            context = context,
+            onListening = { model.listening = it },
+            onLevel = { model.level = it },
+            onText = { heard ->
+                val reply = model.send(heard, ::run)
+                model.status = "Aap: $heard\n\n$reply"
+                controller.speak(reply)
+            },
+            onProblem = { model.status = it }
+        )
+        controller
+    }
+    DisposableEffect(Unit) { onDispose { voice.release() } }
+    // Never keep the microphone on after leaving the app.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        if (model.listening) voice.stop()
+    }
+
+    val askMicrophone = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) voice.listen()
+        else model.status = "Mic permission ke bina sun nahi sakta. Chat mein type kar sakte ho."
+    }
+
+    fun onMicClick() {
+        if (model.listening) {
+            voice.stop()
+        } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            voice.listen()
+        } else {
+            askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     fun open(next: Tab) {
-        model.stopListening()
+        voice.stop()
         tab = next
     }
 
@@ -89,7 +134,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(model.listening, model::toggleListening)
+                Tab.HOME -> HomeScreen(model.listening, model.level, model.status, ::onMicClick)
                 Tab.CHAT -> ChatScreen(model.messages) { text -> model.send(text, ::run) }
                 Tab.HISTORY -> HistoryScreen(model.history)
                 Tab.PRIVACY -> PrivacyScreen(model::clearAll)

@@ -28,7 +28,7 @@ fun PrivacyScreen(onDeleteAll: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ScreenTitle("Privacy")
-        InfoCard("Right now", "No internet, microphone or contacts permission. Only alarms and notifications. Deleting chat does not cancel reminders already set.")
+        InfoCard("Right now", "Mic is used only after you tap Speak. Your phone's speech service (often Google) may process that audio online. JARVIS saves no audio and has no contacts permission. Deleting chat does not cancel reminders already set.")
         InfoCard("Stored data", "Chat and history stay in memory only and vanish when the app closes.")
         InfoCard("Fingerprint lock", "Coming in Phase 9")
         InfoCard("Encrypted memory", "Coming in Phase 9")

@@ -37,7 +37,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 @Composable
-fun HomeScreen(listening: Boolean, onMicClick: () -> Unit) {
+fun HomeScreen(listening: Boolean, level: Float, status: String, onMicClick: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -47,10 +47,10 @@ fun HomeScreen(listening: Boolean, onMicClick: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         GlowingCore(fast = listening)
         Spacer(Modifier.height(24.dp))
-        Waveform(active = listening)
+        Waveform(active = listening, loudness = level)
         Spacer(Modifier.height(12.dp))
         Text(
-            if (listening) "Animation preview. The microphone is not on yet." else "Commands Chat mein type karo",
+            if (listening) "Sun raha hoon..." else status,
             color = Color.Gray,
             fontSize = 13.sp,
             textAlign = TextAlign.Center
@@ -109,9 +109,9 @@ private fun GlowingCore(fast: Boolean) {
     }
 }
 
-/** Moving bars. In Phase 5 they will follow your real voice. */
+/** Moving bars that grow with your voice. */
 @Composable
-private fun Waveform(active: Boolean) {
+private fun Waveform(active: Boolean, loudness: Float) {
     val transition = rememberInfiniteTransition(label = "wave")
     val phase by transition.animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(900, easing = LinearEasing)), label = "phase"
@@ -120,7 +120,7 @@ private fun Waveform(active: Boolean) {
         val bars = 25
         val gap = size.width / bars
         repeat(bars) { i ->
-            val level = if (active) 0.15f + 0.85f * abs(sin(phase + i * 0.55f)) else 0.08f
+            val level = if (active) 0.12f + (0.2f + 0.68f * loudness) * abs(sin(phase + i * 0.55f)) else 0.08f
             val half = size.height * level / 2
             val x = gap * i + gap / 2
             drawLine(
