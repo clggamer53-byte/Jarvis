@@ -22,6 +22,8 @@ object Conversation {
     fun clear() = turns.clear()
 }
 
+private val SEARCH_MODELS = listOf("gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite")
+
 private val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash")
 
 private class ApiProblem(message: String) : IOException(message)
@@ -85,25 +87,56 @@ class Assistant(private val context: Context) {
 
     private var geminiModel = 0
 
-    /** Live Google Search through Gemini. Needs the Gemini key. */
+    /** Live web search. Tries Google Search through Gemini, then a plain web search as backup. */
     private fun searchWeb(query: String): String {
-        val key = gemini.key() ?: return "Error: web search needs the free Google Gemini key in the Apps tab."
         if (query.isBlank()) return "Error: empty search."
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
-                "Answer using Google Search. Give the key facts, with exact numbers, dates and names, in at most 120 words. Plain text only. Today is ${Date()}."))))
-            .put("contents", JSONArray().put(JSONObject().put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", query)))))
-            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
-            .put("generationConfig", JSONObject().put("maxOutputTokens", 600))
+        val key = gemini.key()
+        var why = "no Gemini key"
+        if (key != null) {
+            val body = JSONObject()
+                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
+                    "Answer using Google Search. Give the key facts, with exact numbers, dates and names, in at most 120 words. Plain text only. Today is ${Date()}."))))
+                .put("contents", JSONArray().put(JSONObject().put("role", "user")
+                    .put("parts", JSONArray().put(JSONObject().put("text", query)))))
+                .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+                .put("generationConfig", JSONObject().put("maxOutputTokens", 700))
+            try {
+                val parts = postGemini(key, body, SEARCH_MODELS).optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+                val out = StringBuilder()
+                for (i in 0 until parts.length()) out.append(parts.getJSONObject(i).optString("text"))
+                val text = out.toString().trim()
+                if (text.isNotEmpty()) return text
+                why = "Google Search returned nothing"
+            } catch (e: Exception) {
+                why = e.message ?: "Google Search failed"
+            }
+        }
         return try {
-            val parts = postGemini(key, body).optJSONArray("candidates")?.optJSONObject(0)
-                ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
-            val out = StringBuilder()
-            for (i in 0 until parts.length()) out.append(parts.getJSONObject(i).optString("text"))
-            out.toString().trim().ifEmpty { "Error: search returned nothing." }
+            val found = duckSearch(query)
+            if (found.isEmpty()) "Error: no web results ($why)."
+            else "Web results (summarise these for the user, and say if they do not answer the question):\n$found"
         } catch (e: Exception) {
-            "Error: search failed (${e.message})."
+            "Error: search failed ($why; backup: ${e.message ?: "no connection"})."
+        }
+    }
+
+    /** Backup: plain web results from DuckDuckGo, no key needed. */
+    private fun duckSearch(query: String): String {
+        val url = "https://html.duckduckgo.com/html/?q=" + java.net.URLEncoder.encode(query, "UTF-8")
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 6_000
+            connection.readTimeout = 12_000
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            if (connection.responseCode != 200) throw IOException("search site error ${connection.responseCode}")
+            val html = connection.inputStream.bufferedReader().use { it.readText() }
+            fun clean(t: String) = android.text.Html.fromHtml(t, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+            val titles = Regex("class=\"result__a\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { clean(it.groupValues[1]) }.toList()
+            val snippets = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { clean(it.groupValues[1]) }.toList()
+            return titles.indices.take(6).joinToString("\n") { i -> "- ${titles[i]}: ${snippets.getOrElse(i) { "" }}" }
+        } finally {
+            connection.disconnect()
         }
     }
 
@@ -178,11 +211,12 @@ class Assistant(private val context: Context) {
     }
 
     /** Tries the free-tier models in order (fast ones first) and remembers the first that works. */
-    private fun postGemini(key: String, body: JSONObject): JSONObject {
+    private fun postGemini(key: String, body: JSONObject, models: List<String> = GEMINI_MODELS): JSONObject {
+        val problems = mutableListOf<String>()
         var problem = "unknown error"
-        for (offset in GEMINI_MODELS.indices) {
-            val index = (geminiModel + offset) % GEMINI_MODELS.size
-            val model = GEMINI_MODELS[index]
+        for (offset in models.indices) {
+            val index = if (models === GEMINI_MODELS) (geminiModel + offset) % models.size else offset
+            val model = models[index]
             // Thinking makes answers slow. Ask for none/minimal; if the model rejects that, retry plain.
             for (fast in listOf(true, false)) {
                 val request = JSONObject(body.toString())
@@ -204,20 +238,22 @@ class Assistant(private val context: Context) {
                     val code = connection.responseCode
                     val text = (if (code < 400) connection.inputStream else connection.errorStream)
                         ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (code == 200) { geminiModel = index; return JSONObject(text) }
+                    if (code == 200) { if (models === GEMINI_MODELS) geminiModel = index; return JSONObject(text) }
                     val detail = try { JSONObject(text).getJSONObject("error").optString("message").take(120) } catch (e: Exception) { "" }
                     problem = "$model: $code $detail".trim()
+                    problems.add(problem)
                     if (code == 400 && fast && !detail.contains("API key", true)) continue
                     if (detail.contains("API key", true) || code == 401 || code == 403) throw ApiProblem("Google rejected the key. $detail")
                 } catch (e: java.net.SocketTimeoutException) {
                     problem = "$model timed out"
+                    problems.add(problem)
                 } finally {
                     connection.disconnect()
                 }
                 break
             }
         }
-        throw ApiProblem(problem)
+        throw ApiProblem(if (problems.isEmpty()) problem else problems.joinToString("; ").take(300))
     }
 
     private fun finish(question: String, answer: String): String {
@@ -281,7 +317,7 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Reply in the language the user used: English, Hindi (Devanagari), or Hinglish (Hindi in Latin letters).
 - Your replies are spoken aloud. Keep them short and natural, usually one to three sentences. No markdown, lists or emoji, unless the user asks for long content such as a story or a script.
 - Answer general questions directly and honestly. If you are unsure, say so.
-- You have a web_search tool with live Google Search. Use it for anything current or changeable: news, weather, scores, prices, who holds a role now, recent events, anything after your training. Search first, then answer in your own short words and say you checked the web. Do not use it for things you know well.
+- You have a web_search tool with live Google Search. Use it for anything current or changeable: news, weather, scores, prices, who holds a role now, recent events, anything after your training. Search first, then answer in your own short words and say you checked the web. Do not use it for things you know well. If the tool result starts with "Error", tell the user the exact reason in one short sentence; never pretend you searched.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
