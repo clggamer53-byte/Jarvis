@@ -1,6 +1,7 @@
 package com.jarvis.ai.brain
 
 import android.content.Context
+import com.jarvis.ai.data.GeminiConfig
 import com.jarvis.ai.data.MemoryStore
 import com.jarvis.ai.data.ProxyConfig
 import java.io.IOException
@@ -21,6 +22,8 @@ object Conversation {
     fun clear() = turns.clear()
 }
 
+private val GEMINI_MODELS = listOf("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash")
+
 private class ApiProblem(message: String) : IOException(message)
 
 /**
@@ -29,16 +32,18 @@ private class ApiProblem(message: String) : IOException(message)
  */
 class Assistant(private val context: Context) {
     private val config = ProxyConfig(context)
+    private val gemini = GeminiConfig(context)
     private val memory = MemoryStore(context)
 
-    fun configured() = config.load() != null
+    fun configured() = config.load() != null || gemini.key() != null
 
     /** [executor] performs a phone action and returns what really happened. It runs on the main thread. */
     suspend fun respond(text: String, executor: (Command) -> String): String {
         val settings = config.load()
-        if (settings == null) return withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
+        val geminiKey = gemini.key()
+        if (settings == null && geminiKey == null) return withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
         return try {
-            think(settings, text, executor)
+            if (settings != null) think(settings, text, executor) else thinkGemini(geminiKey!!, text, executor)
         } catch (e: IOException) {
             val reason = if (e is ApiProblem) e.message else "no connection"
             val basic = withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
@@ -75,6 +80,110 @@ class Assistant(private val context: Context) {
             messages.put(JSONObject().put("role", "user").put("content", results))
         }
         return finish(text, answer)
+    }
+
+    private var geminiModel = 0
+
+    private suspend fun thinkGemini(key: String, text: String, executor: (Command) -> String): String {
+        val contents = JSONArray()
+        Conversation.turns.takeLast(12).forEach { (role, content) ->
+            contents.put(
+                JSONObject().put("role", if (role == "assistant") "model" else "user")
+                    .put("parts", JSONArray().put(JSONObject().put("text", content)))
+            )
+        }
+        contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text))))
+
+        var answer = ""
+        repeat(5) {
+            val reply = withContext(Dispatchers.IO) { postGemini(key, geminiRequest(contents)) }
+            val content = reply.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+            val parts = content?.optJSONArray("parts") ?: JSONArray()
+            val texts = StringBuilder()
+            val results = JSONArray()
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                val call = part.optJSONObject("functionCall")
+                if (call != null) {
+                    val name = call.getString("name")
+                    val output = runTool(name, call.optJSONObject("args") ?: JSONObject(), executor)
+                    results.put(
+                        JSONObject().put(
+                            "functionResponse",
+                            JSONObject().put("name", name).put("response", JSONObject().put("result", output))
+                        )
+                    )
+                } else if (!part.optBoolean("thought")) {
+                    texts.append(part.optString("text"))
+                }
+            }
+            answer = texts.toString().trim()
+            if (results.length() == 0) return finish(text, answer)
+            // Send the model's own turn back unchanged (keeps its internal signatures), then our results.
+            contents.put(content)
+            contents.put(JSONObject().put("role", "user").put("parts", results))
+        }
+        return finish(text, answer)
+    }
+
+    private fun geminiRequest(contents: JSONArray): JSONObject {
+        val declarations = JSONArray()
+        val claudeTools = tools()
+        for (i in 0 until claudeTools.length()) {
+            val t = claudeTools.getJSONObject(i)
+            val schema = t.getJSONObject("input_schema")
+            val properties = schema.getJSONObject("properties")
+            val declaration = JSONObject().put("name", t.getString("name")).put("description", t.getString("description"))
+            if (properties.length() > 0) {
+                val fixed = JSONObject()
+                properties.keys().forEach { k ->
+                    val p = properties.getJSONObject(k)
+                    fixed.put(k, JSONObject().put("type", p.getString("type").uppercase()).put("description", p.getString("description").removeSuffix("*")))
+                }
+                val parameters = JSONObject().put("type", "OBJECT").put("properties", fixed)
+                if (schema.getJSONArray("required").length() > 0) parameters.put("required", schema.getJSONArray("required"))
+                declaration.put("parameters", parameters)
+            }
+            declarations.put(declaration)
+        }
+        return JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt()))))
+            .put("contents", contents)
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
+    }
+
+    /** Tries the free-tier models in order and remembers the first that works. */
+    private fun postGemini(key: String, body: JSONObject): JSONObject {
+        var problem = "unknown error"
+        for (offset in GEMINI_MODELS.indices) {
+            val index = (geminiModel + offset) % GEMINI_MODELS.size
+            val connection = URL("https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS[index]}:generateContent")
+                .openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 45_000
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("x-goog-api-key", key)
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = connection.responseCode
+                val text = (if (code < 400) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                when (code) {
+                    200 -> { geminiModel = index; return JSONObject(text) }
+                    400, 401, 403 -> if (text.contains("API key", true)) throw ApiProblem("the Google key was rejected")
+                        else problem = "request refused ($code)"
+                    404 -> problem = "model not available"
+                    429 -> problem = "free limit reached for now, try again in a minute"
+                    else -> problem = "Google server error $code"
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw ApiProblem(problem)
     }
 
     private fun finish(question: String, answer: String): String {

@@ -9,6 +9,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.compose.runtime.rememberCoroutineScope
 import com.jarvis.ai.brain.Assistant
 import com.jarvis.ai.data.MemoryStore
+import com.jarvis.ai.data.GeminiConfig
 import com.jarvis.ai.data.ProxyConfig
 import kotlinx.coroutines.launch
 import android.net.Uri
@@ -256,6 +257,9 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     var connected by remember { mutableStateOf(proxy.load() != null) }
     var smart by remember { mutableStateOf(proxy.load()?.smart ?: false) }
     var proxyMessage by remember { mutableStateOf("") }
+    val geminiStore = remember { GeminiConfig(context) }
+    var geminiConnected by remember { mutableStateOf(geminiStore.key() != null) }
+    var geminiMessage by remember { mutableStateOf("") }
     var facts by remember { mutableStateOf(memory.all()) }
     var lockMessage by remember { mutableStateOf("") }
     var appLock by remember { mutableStateOf(prefs.appLock) }
@@ -431,6 +435,17 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                     onTest = {
                         tab = Tab.CHAT
                         submit("Hello! Please introduce yourself in one short sentence.", false)
+                    },
+                    geminiConnected = geminiConnected,
+                    geminiMessage = geminiMessage,
+                    onGeminiSave = {
+                        val error = geminiStore.save(it)
+                        geminiMessage = error ?: "Saved. Tap Test connection."
+                        geminiConnected = geminiStore.key() != null
+                    },
+                    onGeminiRemove = {
+                        geminiStore.clear(); geminiConnected = false
+                        geminiMessage = "Key deleted from this phone."
                     }
                 )
             }

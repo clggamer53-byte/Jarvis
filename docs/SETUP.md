@@ -14,3 +14,9 @@ JARVIS never holds your Claude API key. A tiny proxy on Cloudflare holds it, and
 8. In the JARVIS app open **Apps**, paste the address and `APP_TOKEN`, tap **Save**, then **Test connection**.
 
 Also set a monthly spend limit in the Anthropic console.
+
+## Free option: Google Gemini (no proxy, no card)
+1. On your phone open aistudio.google.com and sign in with Google.
+2. Tap **Get API key** and create a key.
+3. In JARVIS open **Apps**, paste it under *Google Gemini (free)*, tap **Save key**, then **Test connection**.
+The key stays encrypted on your phone. Never share it or put it in GitHub. If Claude is also connected, Claude is used.

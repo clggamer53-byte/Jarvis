@@ -41,13 +41,18 @@ fun AppsScreen(
     message: String,
     onSave: (url: String, token: String, smart: Boolean) -> Unit,
     onDisconnect: () -> Unit,
-    onTest: () -> Unit
+    onTest: () -> Unit,
+    geminiConnected: Boolean,
+    geminiMessage: String,
+    onGeminiSave: (String) -> Unit,
+    onGeminiRemove: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { ScreenTitle("App integrations") }
+        item { GeminiCard(geminiConnected, geminiMessage, onGeminiSave, onGeminiRemove, onTest) }
         item { ClaudeCard(connected, smart, message, onSave, onDisconnect, onTest) }
         items(integrations) { (name, status) -> InfoCard(name, status) }
     }
@@ -98,6 +103,40 @@ private fun ClaudeCard(
             if (connected) {
                 OutlinedButton(onClick = onTest, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
                 OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("Disconnect and delete settings") }
+            }
+            if (message.isNotEmpty()) Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun GeminiCard(
+    connected: Boolean,
+    message: String,
+    onSave: (String) -> Unit,
+    onRemove: () -> Unit,
+    onTest: () -> Unit
+) {
+    var key by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Google Gemini (free)", fontSize = 16.sp)
+            Text(
+                if (connected) "Connected. JARVIS can answer any question and control the phone. (If Claude is also connected, Claude is used.)"
+                else "Free. Get a key at aistudio.google.com, tap Get API key, then paste it here. No card needed. The free tier has daily limits, and Google may use free-tier chats to improve its products.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = key, onValueChange = { key = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = PasswordVisualTransformation(),
+                label = { Text(if (connected) "Google key (saved)" else "Google AI key") }
+            )
+            OutlinedButton(
+                onClick = { onSave(key); key = "" }, enabled = key.isNotBlank(), modifier = Modifier.fillMaxWidth()
+            ) { Text("Save key") }
+            if (connected) {
+                OutlinedButton(onClick = onTest, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
+                OutlinedButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove key") }
             }
             if (message.isNotEmpty()) Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
         }
