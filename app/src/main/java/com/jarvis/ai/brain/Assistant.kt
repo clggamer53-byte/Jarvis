@@ -22,7 +22,7 @@ object Conversation {
     fun clear() = turns.clear()
 }
 
-private val GEMINI_MODELS = listOf("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash")
+private val GEMINI_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash")
 
 private class ApiProblem(message: String) : IOException(message)
 
@@ -44,8 +44,9 @@ class Assistant(private val context: Context) {
         if (settings == null && geminiKey == null) return withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
         return try {
             if (settings != null) think(settings, text, executor) else thinkGemini(geminiKey!!, text, executor)
-        } catch (e: IOException) {
-            val reason = if (e is ApiProblem) e.message else "no connection"
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            val reason = if (e is ApiProblem) e.message else if (e is IOException) "no connection" else "unexpected reply"
             val basic = withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
             "I could not reach my AI brain ($reason). $basic"
         }
@@ -97,6 +98,7 @@ class Assistant(private val context: Context) {
         var answer = ""
         repeat(5) {
             val reply = withContext(Dispatchers.IO) { postGemini(key, geminiRequest(contents)) }
+            if (reply.optJSONArray("candidates") == null) throw ApiProblem("Google blocked or returned nothing")
             val content = reply.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
             val parts = content?.optJSONArray("parts") ?: JSONArray()
             val texts = StringBuilder()
@@ -150,37 +152,47 @@ class Assistant(private val context: Context) {
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt()))))
             .put("contents", contents)
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", declarations)))
-            .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 800).put("temperature", 0.7))
     }
 
-    /** Tries the free-tier models in order and remembers the first that works. */
+    /** Tries the free-tier models in order (fast ones first) and remembers the first that works. */
     private fun postGemini(key: String, body: JSONObject): JSONObject {
         var problem = "unknown error"
         for (offset in GEMINI_MODELS.indices) {
             val index = (geminiModel + offset) % GEMINI_MODELS.size
-            val connection = URL("https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS[index]}:generateContent")
-                .openConnection() as HttpURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 45_000
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("x-goog-api-key", key)
-                connection.outputStream.use { it.write(body.toString().toByteArray()) }
-                val code = connection.responseCode
-                val text = (if (code < 400) connection.inputStream else connection.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                when (code) {
-                    200 -> { geminiModel = index; return JSONObject(text) }
-                    400, 401, 403 -> if (text.contains("API key", true)) throw ApiProblem("the Google key was rejected")
-                        else problem = "request refused ($code)"
-                    404 -> problem = "model not available"
-                    429 -> problem = "free limit reached for now, try again in a minute"
-                    else -> problem = "Google server error $code"
+            val model = GEMINI_MODELS[index]
+            // Thinking makes answers slow. Ask for none/minimal; if the model rejects that, retry plain.
+            for (fast in listOf(true, false)) {
+                val request = JSONObject(body.toString())
+                if (fast) {
+                    val thinking = if (model.startsWith("gemini-2.5")) JSONObject().put("thinkingBudget", 0)
+                        else JSONObject().put("thinkingLevel", "minimal")
+                    request.getJSONObject("generationConfig").put("thinkingConfig", thinking)
                 }
-            } finally {
-                connection.disconnect()
+                val connection = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                    .openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "POST"
+                    connection.connectTimeout = 6_000
+                    connection.readTimeout = 25_000
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.setRequestProperty("x-goog-api-key", key)
+                    connection.outputStream.use { it.write(request.toString().toByteArray()) }
+                    val code = connection.responseCode
+                    val text = (if (code < 400) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code == 200) { geminiModel = index; return JSONObject(text) }
+                    val detail = try { JSONObject(text).getJSONObject("error").optString("message").take(120) } catch (e: Exception) { "" }
+                    problem = "$model: $code $detail".trim()
+                    if (code == 400 && fast && !detail.contains("API key", true)) continue
+                    if (detail.contains("API key", true) || code == 401 || code == 403) throw ApiProblem("Google rejected the key. $detail")
+                } catch (e: java.net.SocketTimeoutException) {
+                    problem = "$model timed out"
+                } finally {
+                    connection.disconnect()
+                }
+                break
             }
         }
         throw ApiProblem(problem)
