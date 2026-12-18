@@ -126,7 +126,9 @@ class WakeService : Service() {
                     ),
                     tokens = "kws/tokens.txt", modelType = "zipformer2", numThreads = 2
                 ),
-                keywordsFile = "kws/keywords.txt"
+                keywordsFile = "kws/keywords.txt",
+                keywordsScore = 3.0f,
+                keywordsThreshold = 0.1f
             )).also { spotter = it }
         } catch (e: Throwable) {
             fail("Wake word model load nahi hua.")
@@ -149,6 +151,8 @@ class WakeService : Service() {
         var write = 0
         val raw = ShortArray(1600)
         var woke: FloatArray? = null
+        var chunks = 0
+        var peak = 0f
         try {
             recorder.startRecording()
             while (capturing) {
@@ -156,11 +160,21 @@ class WakeService : Service() {
                 if (n < 0) break
                 if (n == 0) continue
                 val chunk = FloatArray(n) { raw[it] / 32768f }
-                for (v in chunk) { ring[write] = v; write = (write + 1) % ring.size }
+                for (v in chunk) {
+                    ring[write] = v; write = (write + 1) % ring.size
+                    if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
+                }
+                // Shows on the Home card twice a second, so you can see the mic hears you.
+                if (++chunks % 5 == 0) {
+                    val shown = (peak * 100).toInt()
+                    peak = 0f
+                    main.post { if (alive) WakeStatus.message = "Awaaz level: $shown%. Bolo: ${prefs.wakePhrase}" }
+                }
                 stream.acceptWaveform(chunk, rate)
                 while (engine.isReady(stream)) engine.decode(stream)
                 if (engine.getResult(stream).keyword.isNotEmpty()) {
                     engine.reset(stream)
+                    main.post { WakeStatus.message = "Wake word mil gaya!" }
                     val clip = ring.copyOfRange(write, ring.size) + ring.copyOfRange(0, write)
                     if (useLock && lock?.enrolled() == true && lock?.matches(clip) != true) {
                         main.post { WakeStatus.message = "Wake word suna, par awaaz match nahi hui. Kuch nahi kiya." }

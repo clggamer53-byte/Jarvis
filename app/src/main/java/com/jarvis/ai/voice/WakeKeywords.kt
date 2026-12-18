@@ -28,7 +28,11 @@ object WakeKeywords {
     fun all(phrase: String, vocab: Set<String>): String? {
         val main = line(phrase, vocab) ?: return null
         val extra = if (phrase.lowercase().trim() == "hey jarvis")
-            listOf("▁HE Y ▁JA R V IS @HEY_JARVIS", "▁HE Y ▁JAR V IS @HEY_JARVIS")
+            listOf(
+                "▁HE Y ▁JA R V IS @HEY_JARVIS", "▁HE Y ▁JAR V IS @HEY_JARVIS",
+                "▁HE Y ▁J AR V IS @HEY_JARVIS", "▁HE Y ▁JA R VI S @HEY_JARVIS",
+                "▁HI ▁JA R VI S @HEY_JARVIS", "▁HE Y ▁JA R V I S @HEY_JARVIS"
+            )
                 .filter { l -> l.substringBefore(" @").split(" ").all { it in vocab } }
         else emptyList()
         return (listOf(main) + extra).joinToString("/")

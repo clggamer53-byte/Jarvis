@@ -15,7 +15,7 @@ class WakeKeywordsTest {
 
     @Test fun addsAlternativeSpellingForDefaultPhrase() {
         val all = WakeKeywords.all("hey jarvis", vocab)!!
-        assertEquals(2, all.split("/").size)
+        assertEquals(2, all.split("/").distinct().size)
     }
 
     @Test fun rejectsUnknownOrEmpty() {

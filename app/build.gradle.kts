@@ -15,7 +15,7 @@ android {
         // GitHub sets the build number, so each new APK counts as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-        versionName = "0.9.$versionCode"
+        versionName = "0.9.1.$versionCode"
     }
 
     buildFeatures { compose = true }
