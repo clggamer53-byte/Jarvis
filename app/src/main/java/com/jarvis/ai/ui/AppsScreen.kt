@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.jarvis.ai.data.Prefs
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,11 +120,14 @@ private fun GeminiCard(
     onTest: () -> Unit
 ) {
     var key by remember { mutableStateOf("") }
+    val prefs = Prefs(LocalContext.current)
+    var human by remember { mutableStateOf(prefs.humanVoice) }
+    var voice by remember { mutableStateOf(prefs.voiceName) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Google Gemini (free)", fontSize = 16.sp)
             Text(
-                if (connected) "Connected. JARVIS can answer any question and control the phone. (If Claude is also connected, Claude is used.)"
+                if (connected) "Connected. JARVIS can answer any question, search the web and control the phone. (If Claude is also connected, Claude is used.)"
                 else "Free. Get a key at aistudio.google.com, tap Get API key, then paste it here. No card needed. The free tier has daily limits, and Google may use free-tier chats to improve its products.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -135,6 +140,18 @@ private fun GeminiCard(
                 onClick = { onSave(key); key = "" }, enabled = key.isNotBlank(), modifier = Modifier.fillMaxWidth()
             ) { Text("Save key") }
             if (connected) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Human voice", fontSize = 14.sp)
+                        Text("Natural voice from Gemini. If it is not available, the phone voice is used.", fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = human, onCheckedChange = { human = it; prefs.humanVoice = it })
+                }
+                if (human) OutlinedButton(
+                    onClick = { voice = if (voice == "Charon") "Kore" else "Charon"; prefs.voiceName = voice },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (voice == "Charon") "Voice: male (tap for female)" else "Voice: female (tap for male)") }
                 OutlinedButton(onClick = onTest, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
                 OutlinedButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove key") }
             }

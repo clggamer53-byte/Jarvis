@@ -23,9 +23,7 @@ class VoiceController(
 ) {
     private var recognizer: SpeechRecognizer? = null
     private var ready = false
-    private val speaker: TextToSpeech = TextToSpeech(context) { status ->
-        ready = status == TextToSpeech.SUCCESS
-    }
+    private val speaker = Speaker(context)
 
     fun listen() {
         stop()
@@ -81,9 +79,7 @@ class VoiceController(
     }
 
     fun speak(text: String) {
-        if (!ready) return
-        Speech.prepare(speaker, text)
-        speaker.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
+        speaker.speak(text)
     }
 
     /** Stops listening and speaking. */
@@ -95,7 +91,7 @@ class VoiceController(
 
     fun release() {
         stop()
-        speaker.shutdown()
+        speaker.release()
     }
 
     private fun finish() {

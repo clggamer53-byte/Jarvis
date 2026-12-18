@@ -20,6 +20,16 @@ class Prefs(context: Context) {
         get() = store.getString("speech", "en-IN") ?: "en-IN"
         set(value) = store.edit().putString("speech", value).apply()
 
+    /** Natural human voice from Gemini (falls back to the phone voice). */
+    var humanVoice: Boolean
+        get() = store.getBoolean("human", true)
+        set(value) = store.edit().putBoolean("human", value).apply()
+
+    /** Gemini voice name. Charon is male, Kore is female. */
+    var voiceName: String
+        get() = store.getString("voicename", "Charon") ?: "Charon"
+        set(value) = store.edit().putString("voicename", value).apply()
+
     /** When on, only the registered voice can wake JARVIS. */
     var voiceLock: Boolean
         get() = store.getBoolean("lock", false)

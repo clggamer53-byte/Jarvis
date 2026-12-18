@@ -85,6 +85,28 @@ class Assistant(private val context: Context) {
 
     private var geminiModel = 0
 
+    /** Live Google Search through Gemini. Needs the Gemini key. */
+    private fun searchWeb(query: String): String {
+        val key = gemini.key() ?: return "Error: web search needs the free Google Gemini key in the Apps tab."
+        if (query.isBlank()) return "Error: empty search."
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
+                "Answer using Google Search. Give the key facts, with exact numbers, dates and names, in at most 120 words. Plain text only. Today is ${Date()}."))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", query)))))
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 600))
+        return try {
+            val parts = postGemini(key, body).optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+            val out = StringBuilder()
+            for (i in 0 until parts.length()) out.append(parts.getJSONObject(i).optString("text"))
+            out.toString().trim().ifEmpty { "Error: search returned nothing." }
+        } catch (e: Exception) {
+            "Error: search failed (${e.message})."
+        }
+    }
+
     private suspend fun thinkGemini(key: String, text: String, executor: (Command) -> String): String {
         val contents = JSONArray()
         Conversation.turns.takeLast(12).forEach { (role, content) ->
@@ -211,6 +233,7 @@ class Assistant(private val context: Context) {
             memory.add(input.optString("fact"))
             return "Saved."
         }
+        if (name == "web_search") return withContext(Dispatchers.IO) { searchWeb(input.optString("query")) }
         val command = toCommand(name, input) ?: return "Error: invalid or unknown tool request."
         return withContext(Dispatchers.Main) { executor(command) }
     }
@@ -257,7 +280,8 @@ class Assistant(private val context: Context) {
 You are JARVIS, a personal voice assistant on the user's Android phone.
 - Reply in the language the user used: English, Hindi (Devanagari), or Hinglish (Hindi in Latin letters).
 - Your replies are spoken aloud. Keep them short and natural, usually one to three sentences. No markdown, lists or emoji, unless the user asks for long content such as a story or a script.
-- Answer general questions directly and honestly. If you are unsure, say so. You have no internet access and no live data, so for news, prices, scores or weather say you cannot check.
+- Answer general questions directly and honestly. If you are unsure, say so.
+- You have a web_search tool with live Google Search. Use it for anything current or changeable: news, weather, scores, prices, who holds a role now, recent events, anything after your training. Search first, then answer in your own short words and say you checked the web. Do not use it for things you know well.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
@@ -303,6 +327,8 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
                 Triple("kind", "string", "One of: photo, video, any*")))
             .put(tool("prepare_youtube_upload", "Copy a title and description, then let the user pick a video to share to YouTube.",
                 Triple("title", "string", "Video title*"), Triple("description", "string", "Video description")))
+            .put(tool("web_search", "Search the live internet with Google and get a short factual answer.",
+                Triple("query", "string", "What to look up, as a clear search question*")))
             .put(tool("remember", "Save a fact about the user for future conversations.",
                 Triple("fact", "string", "The fact*")))
     }

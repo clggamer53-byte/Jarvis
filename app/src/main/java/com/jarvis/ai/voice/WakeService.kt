@@ -53,8 +53,7 @@ class WakeService : Service() {
     private var spotter: KeywordSpotter? = null
     private var lock: VoiceLock? = null
     private var recognizer: SpeechRecognizer? = null
-    private var speaker: TextToSpeech? = null
-    private var speakerReady = false
+    private var speaker: Speaker? = null
     private var tapId = 100
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val assistant by lazy { Assistant(this) }
@@ -78,7 +77,7 @@ class WakeService : Service() {
         alive = true
         WakeStatus.running = true
         WakeStatus.message = "Say \"${Prefs(this).wakePhrase}\""
-        speaker = TextToSpeech(this) { ok -> speakerReady = ok == TextToSpeech.SUCCESS }
+        speaker = Speaker(this)
         startCapture()
         return START_NOT_STICKY
     }
@@ -306,18 +305,11 @@ class WakeService : Service() {
 
     private fun say(text: String) {
         val voice = speaker
-        if (voice == null || !speakerReady) {
+        if (voice == null) {
             resume(null)
             return
         }
-        Speech.prepare(voice, text)
-        voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { main.post { resume(null) } }
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { main.post { resume(null) } }
-        })
-        voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
+        voice.speak(text) { resume(null) }
     }
 
     /** Back to waiting for the wake word. */
@@ -331,7 +323,7 @@ class WakeService : Service() {
         capturing = false
         scope.cancel()
         destroyRecognizer()
-        speaker?.shutdown()
+        speaker?.release()
         worker?.join(1500)
         spotter?.release()
         lock?.release()
