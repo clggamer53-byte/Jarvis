@@ -29,13 +29,13 @@ import androidx.compose.ui.unit.dp
 import com.jarvis.ai.ChatMessage
 
 @Composable
-fun ChatScreen(messages: List<ChatMessage>, onSend: (String) -> Unit) {
+fun ChatScreen(messages: List<ChatMessage>, thinking: Boolean, onSend: (String) -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     // Scroll to the newest message.
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, thinking) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex + if (thinking) 1 else 0)
     }
 
     Column(Modifier.fillMaxSize().imePadding().padding(16.dp)) {
@@ -46,12 +46,13 @@ fun ChatScreen(messages: List<ChatMessage>, onSend: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(messages) { Bubble(it) }
+            if (thinking) item { Bubble(ChatMessage("Thinking...", fromUser = false)) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
-                placeholder = { Text("Type a command") },
+                placeholder = { Text("Ask or command JARVIS") },
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                 maxLines = 4
             )

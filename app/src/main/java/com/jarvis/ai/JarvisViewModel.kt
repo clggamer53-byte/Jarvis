@@ -6,8 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import com.jarvis.ai.brain.Command
-import com.jarvis.ai.brain.CommandParser
+import com.jarvis.ai.brain.Conversation
 import com.jarvis.ai.tools.Contact
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
@@ -25,7 +24,7 @@ class JarvisViewModel : ViewModel() {
     var level by mutableFloatStateOf(0f)
 
     /** Last thing heard or answered, shown on the Home screen. */
-    var status by mutableStateOf("Speak dabao aur command bolo")
+    var status by mutableStateOf("Tap Speak and say a command")
 
     var confirm by mutableStateOf<Confirm?>(null)
 
@@ -37,24 +36,29 @@ class JarvisViewModel : ViewModel() {
     }
 
     val messages = mutableStateListOf(
-        ChatMessage("Namaste! Try karo: battery, camera kholo, subah 7 baje alarm lagao.", fromUser = false)
+        ChatMessage("Hello! I am JARVIS. Ask me anything or give me a command.", fromUser = false)
     )
 
     val history = mutableStateListOf<Task>()
 
-    /** Understands the text, runs it, and reports what really happened. */
-    fun send(text: String, run: (Command) -> String): String {
-        val clean = text.trim()
-        if (clean.isEmpty()) return ""
-        messages.add(ChatMessage(clean, fromUser = true))
-        val result = run(CommandParser.parse(clean))
-        messages.add(ChatMessage(result, fromUser = false))
-        history.add(0, Task(clean, result))
-        return result
+    /** True while the AI is working on an answer. */
+    var thinking by mutableStateOf(false)
+
+    /** Something the user said, waiting to be answered. */
+    var voiceInput by mutableStateOf<String?>(null)
+
+    fun addUserMessage(text: String) {
+        messages.add(ChatMessage(text, fromUser = true))
+    }
+
+    fun addReply(command: String, reply: String) {
+        messages.add(ChatMessage(reply, fromUser = false))
+        history.add(0, Task(command, reply))
     }
 
     fun clearAll() {
         confirm = null
+        Conversation.clear()
         messages.clear()
         history.clear()
     }

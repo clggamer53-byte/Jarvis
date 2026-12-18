@@ -53,7 +53,7 @@ fun HomeScreen(
         Waveform(active = listening, loudness = level)
         Spacer(Modifier.height(12.dp))
         Text(
-            if (listening) "Sun raha hoon..." else status,
+            if (listening) "Listening..." else status,
             color = Color.Gray,
             fontSize = 13.sp,
             textAlign = TextAlign.Center

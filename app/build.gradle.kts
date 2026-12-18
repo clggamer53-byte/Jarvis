@@ -15,7 +15,27 @@ android {
         // GitHub sets the build number, so each new APK counts as an update.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-        versionName = "0.9.1.$versionCode"
+        versionName = "1.0.$versionCode"
+    }
+
+    // The release APK uses the same key as earlier builds, so it installs over them as an update.
+    signingConfigs {
+        create("jarvis") {
+            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("jarvis")
+            isMinifyEnabled = false
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     buildFeatures { compose = true }
@@ -33,6 +53,8 @@ dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation-core")

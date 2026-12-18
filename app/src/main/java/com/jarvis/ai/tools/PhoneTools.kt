@@ -25,32 +25,32 @@ class PhoneTools(
             is Command.OpenApp -> openApp(command.name)
             is Command.Website -> {
                 start(Intent(Intent.ACTION_VIEW, Uri.parse(command.url)))
-                "${command.url} khol raha hoon."
+                "Opening ${command.url}."
             }
             is Command.Alarm -> setAlarm(command.hour, command.minute)
             Command.ShowAlarms -> {
                 start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-                "Alarm list khol di. Time ke saath likho, jaise: subah 7:30 alarm lagao."
+                "Opened the alarm list. To set one, include a time, like: alarm at 7:30 am."
             }
             is Command.Reminder -> remind(command.minutes, command.message)
             Command.Battery -> battery()
             Command.Camera -> {
                 start(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-                "Camera khol raha hoon."
+                "Opening the camera."
             }
             is Command.Settings -> {
                 start(Intent(action(command.page)))
-                "Settings khol di. Change aapko khud karna hoga."
+                "Opened the settings page. You need to make the change yourself."
             }
             // These need confirmation or a file picker, so the screen handles them.
-            is Command.Call, is Command.Dial, is Command.WhatsApp, is Command.Share ->
+            is Command.Call, is Command.Dial, is Command.WhatsApp, is Command.Share, is Command.YouTube ->
                 error("Handled in JarvisApp")
-            Command.Refused -> "Theek hai, maine kuch nahi kiya."
-            Command.Unknown -> "Ye abhi samajh nahi aaya. Try karo: battery, camera kholo, " +
-                "open youtube, wifi settings, 10 minute baad chai yaad dilana."
+            Command.Refused -> "OK, I did nothing."
+            Command.Unknown -> "I did not understand that. Try: battery, open camera, open youtube, wifi settings, remind me in 10 minutes. " +
+                "Connect Claude in the Apps tab for full conversations."
         }
     } catch (e: Exception) {
-        "Ye kaam nahi ho paya. Is phone par iske liye app nahi mila."
+        "That could not be done. No app on this phone can handle it."
     }
 
     private fun start(intent: Intent) = launch?.invoke(intent) ?: context.startActivity(intent)
@@ -66,14 +66,14 @@ class PhoneTools(
         val exact = apps.filter { simple(it.first) == wanted }
         val matches = exact.ifEmpty { apps.filter { wanted.length >= 3 && wanted in simple(it.first) } }
             .distinctBy { it.second }
-        if (matches.isEmpty()) return "\"$name\" naam ka app nahi mila."
+        if (matches.isEmpty()) return "I could not find an app named \"$name\"."
         if (matches.size > 1) {
-            return "Kaunsa app? " + matches.joinToString { it.first } + ". Poora naam likho."
+            return "Which app? " + matches.joinToString { it.first } + ". Please say the full name."
         }
         val intent = manager.getLaunchIntentForPackage(matches[0].second)
-            ?: return "${matches[0].first} khul nahi sakta."
+            ?: return "${matches[0].first} cannot be opened."
         start(intent)
-        return "${matches[0].first} khol raha hoon."
+        return "Opening ${matches[0].first}."
     }
 
     private fun setAlarm(hour: Int, minute: Int): String {
@@ -85,7 +85,7 @@ class PhoneTools(
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         )
         val time = String.format(Locale.US, "%02d:%02d", hour, minute)
-        return "Clock app ko $time (24-ghante wala time) ka alarm bheja. Clock mein ek baar check kar lo."
+        return "Sent an alarm for $time (24-hour time) to the Clock app. Please check it in Clock."
     }
 
     private fun remind(minutes: Int, message: String): String {
@@ -96,15 +96,14 @@ class PhoneTools(
         context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + minutes * 60_000L, pending
         )
-        return "Reminder set: $minutes minute baad \"$message\". Thoda late ho sakta hai, " +
-            "aur phone restart hua to mit jayega."
+        return "Reminder set for $minutes minutes from now: \"$message\". It may arrive a little late, and it is lost if the phone restarts."
     }
 
     private fun battery(): String {
         val manager = context.getSystemService(BatteryManager::class.java)
         val level = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        val charging = if (manager.isCharging) "charging ho rahi hai" else "charging nahi ho rahi"
-        return "Battery $level% hai, $charging."
+        val charging = if (manager.isCharging) "charging" else "not charging"
+        return "Battery is at $level%, $charging."
     }
 
     private fun action(page: Page) = when (page) {

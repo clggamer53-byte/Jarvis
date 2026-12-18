@@ -14,6 +14,7 @@ sealed interface Command {
     data class Dial(val number: String) : Command
     data class WhatsApp(val name: String, val message: String) : Command
     data class Share(val kind: Media) : Command
+    data class YouTube(val title: String, val description: String) : Command
     data object Refused : Command
     data object Unknown : Command
 }

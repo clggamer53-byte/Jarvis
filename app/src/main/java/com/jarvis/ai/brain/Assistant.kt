@@ -1,0 +1,212 @@
+package com.jarvis.ai.brain
+
+import android.content.Context
+import com.jarvis.ai.data.MemoryStore
+import com.jarvis.ai.data.ProxyConfig
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Recent conversation, shared by the app and the hands-free service. Kept in memory only. */
+object Conversation {
+    val turns = mutableListOf<Pair<String, String>>()
+    fun clear() = turns.clear()
+}
+
+private class ApiProblem(message: String) : IOException(message)
+
+/**
+ * Talks to Claude through your own proxy and lets it use phone tools.
+ * Without a proxy it falls back to the simple offline commands.
+ */
+class Assistant(private val context: Context) {
+    private val config = ProxyConfig(context)
+    private val memory = MemoryStore(context)
+
+    fun configured() = config.load() != null
+
+    /** [executor] performs a phone action and returns what really happened. It runs on the main thread. */
+    suspend fun respond(text: String, executor: (Command) -> String): String {
+        val settings = config.load()
+        if (settings == null) return withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
+        return try {
+            think(settings, text, executor)
+        } catch (e: IOException) {
+            val reason = if (e is ApiProblem) e.message else "no connection"
+            val basic = withContext(Dispatchers.Main) { executor(CommandParser.parse(text)) }
+            "I could not reach my AI brain ($reason). $basic"
+        }
+    }
+
+    private suspend fun think(settings: ProxyConfig.Config, text: String, executor: (Command) -> String): String {
+        val messages = JSONArray()
+        Conversation.turns.takeLast(12).forEach { (role, content) ->
+            messages.put(JSONObject().put("role", role).put("content", content))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", text))
+
+        var answer = ""
+        repeat(5) {
+            val reply = withContext(Dispatchers.IO) { post(settings, request(settings, messages)) }
+            val content = reply.optJSONArray("content") ?: JSONArray()
+            val texts = StringBuilder()
+            val results = JSONArray()
+            for (i in 0 until content.length()) {
+                val block = content.getJSONObject(i)
+                when (block.optString("type")) {
+                    "text" -> texts.append(block.optString("text"))
+                    "tool_use" -> results.put(
+                        JSONObject().put("type", "tool_result").put("tool_use_id", block.getString("id"))
+                            .put("content", runTool(block.getString("name"), block.optJSONObject("input") ?: JSONObject(), executor))
+                    )
+                }
+            }
+            answer = texts.toString().trim()
+            if (reply.optString("stop_reason") != "tool_use" || results.length() == 0) return finish(text, answer)
+            messages.put(JSONObject().put("role", "assistant").put("content", content))
+            messages.put(JSONObject().put("role", "user").put("content", results))
+        }
+        return finish(text, answer)
+    }
+
+    private fun finish(question: String, answer: String): String {
+        val final = answer.ifEmpty { "Done." }
+        Conversation.turns.add("user" to question)
+        Conversation.turns.add("assistant" to final)
+        while (Conversation.turns.size > 24) Conversation.turns.removeAt(0)
+        return final
+    }
+
+    private suspend fun runTool(name: String, input: JSONObject, executor: (Command) -> String): String {
+        if (name == "remember") {
+            memory.add(input.optString("fact"))
+            return "Saved."
+        }
+        val command = toCommand(name, input) ?: return "Error: invalid or unknown tool request."
+        return withContext(Dispatchers.Main) { executor(command) }
+    }
+
+    private fun toCommand(name: String, input: JSONObject): Command? = try {
+        when (name) {
+            "open_app" -> Command.OpenApp(input.getString("name"))
+            "open_website" -> input.getString("url").trim().let {
+                Command.Website(if (it.startsWith("http")) it else "https://$it")
+            }
+            "set_alarm" -> input.getInt("hour").let { h ->
+                val m = input.optInt("minute", 0)
+                if (h in 0..23 && m in 0..59) Command.Alarm(h, m) else null
+            }
+            "set_reminder" -> input.getInt("minutes").let {
+                if (it in 1..10080) Command.Reminder(it, input.optString("message", "Reminder")) else null
+            }
+            "battery_status" -> Command.Battery
+            "open_camera" -> Command.Camera
+            "open_settings" -> Command.Settings(Page.valueOf(input.getString("page").uppercase()))
+            "call_contact" -> Command.Call(input.getString("name"))
+            "send_whatsapp" -> Command.WhatsApp(input.getString("name"), input.optString("message"))
+            "share_media" -> Command.Share(Media.valueOf(input.getString("kind").uppercase()))
+            "prepare_youtube_upload" ->
+                Command.YouTube(input.getString("title"), input.optString("description"))
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun request(settings: ProxyConfig.Config, messages: JSONArray): JSONObject =
+        JSONObject()
+            .put("model", if (settings.smart) "claude-sonnet-5-5" else "claude-haiku-5-5")
+            .put("max_tokens", 700)
+            .put("system", systemPrompt())
+            .put("tools", tools())
+            .put("messages", messages)
+
+    private fun systemPrompt(): String {
+        val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
+        val facts = memory.all()
+        return """
+You are JARVIS, a personal voice assistant on the user's Android phone.
+- Reply in the language the user used: English, Hindi (Devanagari), or Hinglish (Hindi in Latin letters).
+- Your replies are spoken aloud. Keep them short and natural, usually one to three sentences. No markdown, lists or emoji, unless the user asks for long content such as a story or a script.
+- Answer general questions directly and honestly. If you are unsure, say so. You have no internet access and no live data, so for news, prices, scores or weather say you cannot check.
+- Use tools for phone actions. Never say an action was done unless the tool result says so.
+- Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
+- Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
+- When the user asks you to remember something, call the remember tool.
+- For a YouTube upload, write a good title and description in the video's language, then call prepare_youtube_upload.
+Current date and time: $now (${TimeZone.getDefault().id}).
+${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + facts.joinToString("\n") { "- $it" }}
+""".trim()
+    }
+
+    private fun tool(name: String, description: String, vararg props: Triple<String, String, String>): JSONObject {
+        val properties = JSONObject()
+        props.forEach { (key, type, about) ->
+            properties.put(key, JSONObject().put("type", type).put("description", about))
+        }
+        return JSONObject().put("name", name).put("description", description).put(
+            "input_schema",
+            JSONObject().put("type", "object").put("properties", properties)
+                .put("required", JSONArray(props.filter { it.third.endsWith("*") }.map { it.first }))
+        )
+    }
+
+    private fun tools(): JSONArray {
+        val settingsTool = tool(
+            "open_settings", "Open a phone settings page. The user changes the setting themselves.",
+            Triple("page", "string", "One of: main, wifi, bluetooth, display, sound, battery*")
+        )
+        return JSONArray()
+            .put(tool("open_app", "Open an installed app by its name.", Triple("name", "string", "App name*")))
+            .put(tool("open_website", "Open a website in the browser.", Triple("url", "string", "Web address*")))
+            .put(tool("set_alarm", "Set an alarm in the Clock app.",
+                Triple("hour", "integer", "Hour, 0 to 23*"), Triple("minute", "integer", "Minute, 0 to 59")))
+            .put(tool("set_reminder", "Show a notification after some minutes.",
+                Triple("minutes", "integer", "Minutes from now*"), Triple("message", "string", "What to remind*")))
+            .put(tool("battery_status", "Get the battery level."))
+            .put(tool("open_camera", "Open the camera app."))
+            .put(settingsTool)
+            .put(tool("call_contact", "Prepare a phone call to a saved contact. The user confirms on screen.",
+                Triple("name", "string", "Contact name as the user said it*")))
+            .put(tool("send_whatsapp", "Prepare a WhatsApp message to a saved contact. The user confirms and presses Send.",
+                Triple("name", "string", "Contact name*"), Triple("message", "string", "Message text")))
+            .put(tool("share_media", "Let the user pick a photo or video and share it through WhatsApp.",
+                Triple("kind", "string", "One of: photo, video, any*")))
+            .put(tool("prepare_youtube_upload", "Copy a title and description, then let the user pick a video to share to YouTube.",
+                Triple("title", "string", "Video title*"), Triple("description", "string", "Video description")))
+            .put(tool("remember", "Save a fact about the user for future conversations.",
+                Triple("fact", "string", "The fact*")))
+    }
+
+    private fun post(settings: ProxyConfig.Config, body: JSONObject): JSONObject {
+        val connection = URL(settings.url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 45_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer ${settings.token}")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = connection.responseCode
+            val text = (if (code < 400) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            when (code) {
+                200 -> return JSONObject(text)
+                401 -> throw ApiProblem("wrong access token")
+                429 -> throw ApiProblem("daily limit reached")
+                else -> throw ApiProblem("server error $code")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}

@@ -55,13 +55,13 @@ jobs:
         run: gradle testDebugUnitTest --no-daemon
 
       - name: Build
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleRelease --no-daemon
 
       - name: Publish APK for download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "jarvis-$GITHUB_RUN_NUMBER.apk"
+          cp app/build/outputs/apk/release/app-release.apk "jarvis-$GITHUB_RUN_NUMBER.apk"
           gh release create "build-$GITHUB_RUN_NUMBER" "jarvis-$GITHUB_RUN_NUMBER.apk" \
             --target "$GITHUB_SHA" --title "JARVIS build $GITHUB_RUN_NUMBER" \
             --notes "Test build from branch $GITHUB_REF_NAME"

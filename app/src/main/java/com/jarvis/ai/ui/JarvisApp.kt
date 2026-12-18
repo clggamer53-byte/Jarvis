@@ -2,7 +2,15 @@ package com.jarvis.ai.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.rememberCoroutineScope
+import com.jarvis.ai.brain.Assistant
+import com.jarvis.ai.data.MemoryStore
+import com.jarvis.ai.data.ProxyConfig
+import kotlinx.coroutines.launch
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -83,12 +91,18 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     ) { }
 
     // The system photo picker: JARVIS only gets the one file you choose.
+    var sharingToYouTube by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { file ->
-        val result = if (file == null) "Kuch share nahi kiya."
-        else CommsTools.share(context, file, context.contentResolver.getType(file) ?: "*/*")
-        model.report("Share file", result)
+        val type = file?.let { context.contentResolver.getType(it) } ?: "*/*"
+        val result = when {
+            file == null -> "Nothing was shared."
+            sharingToYouTube -> CommsTools.shareToYouTube(context, file, type)
+            else -> CommsTools.share(context, file, type)
+        }
+        model.report(if (sharingToYouTube) "Share to YouTube" else "Share file", result)
+        sharingToYouTube = false
     }
 
     var waitingCall by remember { mutableStateOf<Contact?>(null) }
@@ -102,12 +116,12 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     fun prepare(name: String, message: String?): String {
         if (!granted(Manifest.permission.READ_CONTACTS)) {
             askContacts.launch(Manifest.permission.READ_CONTACTS)
-            return "Abhi kuch nahi kiya. Contacts permission Allow karo, phir command dobara bolo."
+            return "I did nothing yet. Allow the Contacts permission, then ask again."
         }
         val found = Contacts.find(context, name)
-        if (found.isEmpty()) return "\"$name\" contacts mein nahi mila. Wahi naam bolo jo save hai."
+        if (found.isEmpty()) return "I could not find \"$name\" in your contacts. Use the name exactly as saved."
         model.confirm = Confirm(found, message)
-        return "Screen par naam check karke tap karo."
+        return "Please check the name on screen and tap it."
     }
 
     fun run(command: Command): String {
@@ -116,6 +130,15 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
             is Command.Call -> return prepare(command.name, null)
             is Command.WhatsApp -> return prepare(command.name, command.message)
             is Command.Dial -> return CommsTools.dial(context, command.number)
+            is Command.YouTube -> {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("YouTube", command.title + "\n\n" + command.description)
+                )
+                sharingToYouTube = true
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                return "Title and description are copied. Choose the video: YouTube opens and you paste them and publish it yourself."
+            }
             is Command.Share -> {
                 val type = when (command.kind) {
                     Media.PHOTO -> ActivityResultContracts.PickVisualMedia.ImageOnly
@@ -123,7 +146,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                     Media.ANY -> ActivityResultContracts.PickVisualMedia.ImageAndVideo
                 }
                 picker.launch(PickVisualMediaRequest(type))
-                return "File chuno."
+                return "Please choose a file."
             }
             else -> Unit
         }
@@ -133,26 +156,19 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
             PackageManager.PERMISSION_GRANTED
         ) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            return "Reminder abhi set NAHI hua. Notification Allow karo, phir command dobara bhejo. " +
-                "Popup na aaye to phone Settings > Apps > JARVIS AI > Notifications on karo."
+            return "The reminder was NOT set yet. Allow notifications, then ask again. If no popup appears, turn on Notifications in phone Settings > Apps > JARVIS AI."
         }
         return PhoneTools(context).run(command)
     }
 
     val voice = remember {
-        lateinit var controller: VoiceController
-        controller = VoiceController(
+        VoiceController(
             context = context,
             onListening = { model.listening = it },
             onLevel = { model.level = it },
-            onText = { heard ->
-                val reply = model.send(heard, ::run)
-                model.status = "Aap: $heard\n\n$reply"
-                controller.speak(reply)
-            },
+            onText = { heard -> model.voiceInput = heard },
             onProblem = { model.status = it }
         )
-        controller
     }
     DisposableEffect(Unit) { onDispose { voice.release() } }
     // Never keep the microphone on after leaving the app.
@@ -164,7 +180,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) voice.listen()
-        else model.status = "Mic permission ke bina sun nahi sakta. Chat mein type kar sakte ho."
+        else model.status = "I cannot listen without the microphone permission. You can type in Chat."
     }
 
     fun onMicClick() {
@@ -188,6 +204,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     var phrase by remember { mutableStateOf(prefs.wakePhrase) }
     var enrolled by remember { mutableStateOf(voiceLock.enrolled()) }
     var lockOn by remember { mutableStateOf(prefs.voiceLock) }
+    var speechLang by remember { mutableStateOf(prefs.speechLanguage) }
     var enrolMessage by remember { mutableStateOf("") }
     var enrolNow by remember { mutableStateOf(false) }
 
@@ -200,35 +217,71 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     val askMicForWake = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { ok ->
-        if (ok) startWake() else WakeStatus.message = "Mic permission ke bina hands-free nahi chalega."
+        if (ok) startWake() else WakeStatus.message = "Hands-free needs the microphone permission."
     }
     val askMicForEnrol = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { ok -> if (ok) enrolNow = true else enrolMessage = "Mic permission chahiye." }
+    ) { ok -> if (ok) enrolNow = true else enrolMessage = "Microphone permission is needed." }
 
     LaunchedEffect(enrolNow) {
         if (!enrolNow) return@LaunchedEffect
         val clips = mutableListOf<FloatArray>()
         for (i in 1..3) {
-            enrolMessage = "Bolo \"${prefs.wakePhrase}\" ($i/3). 3 second record hoga..."
+            enrolMessage = "Say \"${prefs.wakePhrase}\" ($i/3). Recording 3 seconds..."
             delay(900)
             val clip = withContext(Dispatchers.IO) { VoiceLock.record(3) }
             if (clip == null) {
-                enrolMessage = "Mic nahi khul paya."
+                enrolMessage = "Could not open the microphone."
                 enrolNow = false
                 return@LaunchedEffect
             }
             clips.add(clip)
         }
-        enrolMessage = "Awaaz process ho rahi hai..."
+        enrolMessage = "Processing your voice..."
         enrolMessage = try {
             withContext(Dispatchers.IO) { voiceLock.enrol(clips) }
             enrolled = true
-            "Awaaz register ho gayi. Ab \"Sirf meri awaaz\" on karke test karo."
+            "Voice registered. Now turn on \"Wake only for my voice\" and test it."
         } catch (e: Throwable) {
-            "Awaaz register nahi ho paayi."
+            "Could not register your voice."
         }
         enrolNow = false
+    }
+
+    // Claude (through your proxy), memory, and the offline fallback.
+    val assistant = remember { Assistant(context) }
+    val proxy = remember { ProxyConfig(context) }
+    val memory = remember { MemoryStore(context) }
+    val scope = rememberCoroutineScope()
+    var connected by remember { mutableStateOf(proxy.load() != null) }
+    var smart by remember { mutableStateOf(proxy.load()?.smart ?: false) }
+    var proxyMessage by remember { mutableStateOf("") }
+    var facts by remember { mutableStateOf(memory.all()) }
+    var lockMessage by remember { mutableStateOf("") }
+    var appLock by remember { mutableStateOf(prefs.appLock) }
+
+    fun submit(text: String, speak: Boolean) {
+        val clean = text.trim()
+        if (clean.isEmpty() || model.thinking) return
+        model.addUserMessage(clean)
+        model.thinking = true
+        model.status = "Thinking..."
+        scope.launch {
+            val reply = assistant.respond(clean) { command -> run(command) }
+            model.thinking = false
+            model.addReply(clean, reply)
+            model.status = "You: $clean\n\n$reply"
+            facts = memory.all()
+            if (speak) voice.speak(reply)
+        }
+    }
+
+    val heard = model.voiceInput
+    LaunchedEffect(heard) {
+        if (heard != null) {
+            model.voiceInput = null
+            submit(heard, true)
+        }
     }
 
     val pendingCommand = WakeStatus.pendingCommand
@@ -236,13 +289,13 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         if (pendingCommand != null) {
             WakeStatus.pendingCommand = null
             tab = Tab.HOME
-            val reply = model.send(pendingCommand, ::run)
-            model.status = "Aap: $pendingCommand\n\n$reply"
+            submit(pendingCommand, false)
         }
     }
 
     fun open(next: Tab) {
         voice.stop()
+        facts = memory.all()
         tab = next
     }
 
@@ -266,7 +319,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
             },
             onCancel = {
                 model.confirm = null
-                model.report("Cancel", "Cancel kar diya. Kuch nahi hua.")
+                model.report("Cancel", "Cancelled. Nothing was done.")
             }
         )
     }
@@ -305,16 +358,16 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             val vocab = context.assets.open("kws/tokens.txt").bufferedReader()
                                 .useLines { lines -> lines.map { it.substringBefore(' ') }.toSet() }
                             if (WakeKeywords.line(clean, vocab) == null) {
-                                enrolMessage = "Ye wake word nahi ban sakta. 1 se 4 English shabd use karo."
+                                enrolMessage = "That wake word is not possible. Use 1 to 4 English words."
                             } else {
                                 prefs.wakePhrase = clean
                                 phrase = clean
-                                enrolMessage = "Save ho gaya. Hands-free band karke dobara on karo, aur awaaz dobara register karo."
+                                enrolMessage = "Saved. Turn hands-free off and on again, and register your voice again."
                             }
                         },
                         onEnrol = {
                             when {
-                                WakeStatus.running -> enrolMessage = "Pehle Hands-free band karo."
+                                WakeStatus.running -> enrolMessage = "Turn hands-free off first."
                                 granted(Manifest.permission.RECORD_AUDIO) -> enrolNow = true
                                 else -> askMicForEnrol.launch(Manifest.permission.RECORD_AUDIO)
                             }
@@ -324,9 +377,11 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             enrolled = false
                             lockOn = false
                             prefs.voiceLock = false
-                            enrolMessage = "Awaaz ka data delete ho gaya."
+                            enrolMessage = "Voice data deleted."
                         },
                         onVoiceLock = { lockOn = it; prefs.voiceLock = it },
+                        speechLanguage = speechLang,
+                        onSpeechLanguage = { prefs.speechLanguage = it; speechLang = it },
                         onBatterySettings = {
                             context.startActivity(
                                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
@@ -334,10 +389,50 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                         }
                     )
                 }
-                Tab.CHAT -> ChatScreen(model.messages) { text -> model.send(text, ::run) }
+                Tab.CHAT -> ChatScreen(model.messages, model.thinking) { text -> submit(text, false) }
                 Tab.HISTORY -> HistoryScreen(model.history)
-                Tab.PRIVACY -> PrivacyScreen(model::clearAll)
-                Tab.APPS -> AppsScreen()
+                Tab.PRIVACY -> PrivacyScreen(
+                    appLock = appLock,
+                    lockMessage = lockMessage,
+                    memory = facts,
+                    onAppLock = { on ->
+                        val activity = context as FragmentActivity
+                        if (!on) {
+                            prefs.appLock = false; appLock = false; lockMessage = "App lock is off."
+                        } else if (!canAuthenticate(context)) {
+                            lockMessage = "Set up a fingerprint, face or screen lock in your phone Settings first."
+                        } else {
+                            authenticate(
+                                activity,
+                                onSuccess = { prefs.appLock = true; appLock = true; lockMessage = "App lock is on." },
+                                onFailure = { lockMessage = it }
+                            )
+                        }
+                    },
+                    onDeleteMemory = { memory.remove(it); facts = memory.all() },
+                    onClearMemory = { memory.clear(); facts = memory.all() },
+                    onDeleteAll = model::clearAll
+                )
+                Tab.APPS -> AppsScreen(
+                    connected = connected,
+                    smart = smart,
+                    message = proxyMessage,
+                    onSave = { url, token, wantSmart ->
+                        val address = url.ifBlank { proxy.load()?.url.orEmpty() }
+                        val error = proxy.save(address, token, wantSmart)
+                        proxyMessage = error ?: "Saved. Tap Test connection."
+                        connected = proxy.load() != null
+                        smart = wantSmart
+                    },
+                    onDisconnect = {
+                        proxy.clear(); connected = false; smart = false
+                        proxyMessage = "Disconnected. Saved settings deleted."
+                    },
+                    onTest = {
+                        tab = Tab.CHAT
+                        submit("Hello! Please introduce yourself in one short sentence.", false)
+                    }
+                )
             }
         }
     }

@@ -4,6 +4,10 @@
     <!-- Used only while you are speaking a command. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Talks to your own AI proxy, and only that. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Hands-free listening runs as a visible foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />

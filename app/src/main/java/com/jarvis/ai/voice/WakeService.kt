@@ -9,10 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -34,6 +32,14 @@ import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.Locale
+import android.os.VibrationEffect
+import android.os.Vibrator
+import com.jarvis.ai.brain.Assistant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Listens for the wake word while the app is closed. A notification is always visible.
@@ -50,6 +56,8 @@ class WakeService : Service() {
     private var speaker: TextToSpeech? = null
     private var speakerReady = false
     private var tapId = 100
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val assistant by lazy { Assistant(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,16 +68,16 @@ class WakeService : Service() {
         }
         if (alive) return START_NOT_STICKY
         try {
-            startForeground(1, listeningNotification("Hey Jarvis suna ja raha hai"),
+            startForeground(1, listeningNotification("Listening for your wake word"),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) {
-            WakeStatus.message = "Background mic start nahi hua. App kholkar dobara on karo."
+            WakeStatus.message = "Background microphone could not start. Open the app and turn it on again."
             stopSelf()
             return START_NOT_STICKY
         }
         alive = true
         WakeStatus.running = true
-        WakeStatus.message = "\"${Prefs(this).wakePhrase}\" bolo"
+        WakeStatus.message = "Say \"${Prefs(this).wakePhrase}\""
         speaker = TextToSpeech(this) { ok -> speakerReady = ok == TextToSpeech.SUCCESS }
         startCapture()
         return START_NOT_STICKY
@@ -91,11 +99,11 @@ class WakeService : Service() {
         )
         return Notification.Builder(this, "listening")
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("JARVIS mic on hai")
+            .setContentTitle("JARVIS microphone is on")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Band karo", stop).build())
+            .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
             .build()
     }
 
@@ -114,7 +122,7 @@ class WakeService : Service() {
         }
         val keywords = WakeKeywords.all(prefs.wakePhrase, vocab)
         if (keywords == null) {
-            fail("Wake phrase mein aise akshar hain jo model nahi samajhta. English letters use karo.")
+            fail("The wake phrase has letters the model does not know. Use English letters.")
             return
         }
         val engine = try {
@@ -131,7 +139,7 @@ class WakeService : Service() {
                 keywordsThreshold = 0.1f
             )).also { spotter = it }
         } catch (e: Throwable) {
-            fail("Wake word model load nahi hua.")
+            fail("The wake word model could not load.")
             return
         }
         val useLock = prefs.voiceLock
@@ -143,7 +151,7 @@ class WakeService : Service() {
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            fail("Mic nahi khul paya. Koi aur app mic use kar rahi hogi.")
+            fail("Could not open the microphone. Another app may be using it.")
             return
         }
         val stream = engine.createStream(keywords)
@@ -168,16 +176,16 @@ class WakeService : Service() {
                 if (++chunks % 5 == 0) {
                     val shown = (peak * 100).toInt()
                     peak = 0f
-                    main.post { if (alive) WakeStatus.message = "Awaaz level: $shown%. Bolo: ${prefs.wakePhrase}" }
+                    main.post { if (alive) WakeStatus.message = "Voice level: $shown%. Say: ${prefs.wakePhrase}" }
                 }
                 stream.acceptWaveform(chunk, rate)
                 while (engine.isReady(stream)) engine.decode(stream)
                 if (engine.getResult(stream).keyword.isNotEmpty()) {
                     engine.reset(stream)
-                    main.post { WakeStatus.message = "Wake word mil gaya!" }
+                    main.post { WakeStatus.message = "Wake word heard!" }
                     val clip = ring.copyOfRange(write, ring.size) + ring.copyOfRange(0, write)
                     if (useLock && lock?.enrolled() == true && lock?.matches(clip) != true) {
-                        main.post { WakeStatus.message = "Wake word suna, par awaaz match nahi hui. Kuch nahi kiya." }
+                        main.post { WakeStatus.message = "Heard the wake word, but the voice did not match. Did nothing." }
                         continue
                     }
                     woke = clip
@@ -185,7 +193,7 @@ class WakeService : Service() {
                 }
             }
         } catch (e: Throwable) {
-            fail("Listening mein dikkat aayi.")
+            fail("A listening problem happened.")
         } finally {
             try { recorder.stop() } catch (_: Exception) {}
             recorder.release()
@@ -204,19 +212,21 @@ class WakeService : Service() {
         }
     }
 
+    /** A short buzz instead of a beep: instant, silent, and not picked up by the microphone. */
     private fun beepThenListen() {
         if (!alive) return
-        ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(ToneGenerator.TONE_PROP_BEEP, 150)
-        main.postDelayed({ listenForCommand() }, 350)
+        getSystemService(Vibrator::class.java)
+            ?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+        listenForCommand()
     }
 
     private fun listenForCommand() {
         if (!alive) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            resume("Speech service nahi mili.")
+            resume("No speech service found.")
             return
         }
-        WakeStatus.message = "Boliye..."
+        WakeStatus.message = "Listening..."
         val session = SpeechRecognizer.createSpeechRecognizer(this)
         recognizer = session
         session.setRecognitionListener(object : RecognitionListener {
@@ -224,13 +234,13 @@ class WakeService : Service() {
                 if (session != recognizer) return
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 destroyRecognizer()
-                if (heard.isNullOrBlank()) resume("Kuch sunai nahi diya.") else handle(heard)
+                if (heard.isNullOrBlank()) resume("I did not hear anything.") else handle(heard)
             }
 
             override fun onError(error: Int) {
                 if (session != recognizer) return
                 destroyRecognizer()
-                resume("Command samajh nahi aaya.")
+                resume("I did not catch that.")
             }
 
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -244,7 +254,7 @@ class WakeService : Service() {
         session.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs(this).speechLanguage)
         )
     }
 
@@ -255,22 +265,26 @@ class WakeService : Service() {
 
     /** Android blocks apps from opening screens on their own, so those steps become a notification tap. */
     private fun handle(heard: String) {
-        val command = CommandParser.parse(heard)
-        val needsScreen = command is Command.Call || command is Command.Dial ||
-            command is Command.WhatsApp || command is Command.Share
-        var tapped = false
-        val reply = if (needsScreen) {
-            tapNotification(heard, Intent(this, MainActivity::class.java).putExtra(EXTRA_COMMAND, heard))
-            "Notification par tap karke confirm karo."
-        } else {
-            val result = PhoneTools(this) { intent ->
-                tapped = true
-                tapNotification(heard, intent)
-            }.run(command)
-            if (tapped) "Notification par tap karo." else result
+        WakeStatus.message = "Thinking..."
+        scope.launch {
+            val reply = assistant.respond(heard) { command ->
+                val needsScreen = command is Command.Call || command is Command.Dial ||
+                    command is Command.WhatsApp || command is Command.Share || command is Command.YouTube
+                if (needsScreen) {
+                    tapNotification(heard, Intent(this@WakeService, MainActivity::class.java).putExtra(EXTRA_COMMAND, heard))
+                    "Prepared. The user must tap the notification to confirm and finish."
+                } else {
+                    var tapped = false
+                    val result = PhoneTools(this@WakeService) { intent ->
+                        tapped = true
+                        tapNotification(heard, intent)
+                    }.run(command)
+                    if (tapped) "Prepared. The user must tap the notification to finish." else result
+                }
+            }
+            WakeStatus.message = "You: $heard\n$reply"
+            say(reply)
         }
-        WakeStatus.message = "Aap: $heard\n$reply"
-        say(reply)
     }
 
     private fun tapNotification(title: String, intent: Intent) {
@@ -282,7 +296,7 @@ class WakeService : Service() {
             tapId++,
             Notification.Builder(this, "actions")
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle("Tap karke poora karo")
+                .setContentTitle("Tap to finish")
                 .setContentText(title)
                 .setContentIntent(pending)
                 .setAutoCancel(true)
@@ -296,7 +310,7 @@ class WakeService : Service() {
             resume(null)
             return
         }
-        voice.language = Locale("en", "IN")
+        Speech.prepare(voice, text)
         voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) { main.post { resume(null) } }
@@ -315,6 +329,7 @@ class WakeService : Service() {
     override fun onDestroy() {
         alive = false
         capturing = false
+        scope.cancel()
         destroyRecognizer()
         speaker?.shutdown()
         worker?.join(1500)

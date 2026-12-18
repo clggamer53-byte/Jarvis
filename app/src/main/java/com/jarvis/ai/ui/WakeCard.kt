@@ -34,6 +34,8 @@ fun WakeCard(
     onEnrol: () -> Unit,
     onDeleteVoice: () -> Unit,
     onVoiceLock: (Boolean) -> Unit,
+    speechLanguage: String,
+    onSpeechLanguage: (String) -> Unit,
     onBatterySettings: () -> Unit
 ) {
     var draft by remember(phrase) { mutableStateOf(phrase) }
@@ -43,8 +45,8 @@ fun WakeCard(
                 Column(Modifier.weight(1f)) {
                     Text("Hands-free: \"$phrase\"", fontSize = 16.sp)
                     Text(
-                        if (running) "ON. Mic chalu hai, notification dikhegi. $message"
-                        else "OFF. Mic band hai.",
+                        if (running) "ON. The microphone is active. $message"
+                        else "OFF. The microphone is not in use.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -59,33 +61,38 @@ fun WakeCard(
                 onClick = { onSavePhrase(draft) },
                 enabled = draft.isNotBlank() && draft.trim().lowercase() != phrase,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Wake word save karo") }
+            ) { Text("Save wake word") }
 
             Text(
-                if (enrolled) "Aapki awaaz registered hai." else "Awaaz abhi registered nahi hai.",
+                if (enrolled) "Your voice is registered." else "Your voice is not registered yet.",
                 modifier = Modifier.padding(top = 12.dp), fontSize = 14.sp
             )
             if (enrolMessage.isNotEmpty()) Text(enrolMessage, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             OutlinedButton(onClick = onEnrol, modifier = Modifier.fillMaxWidth()) {
-                Text(if (enrolled) "Awaaz dobara register karo" else "Meri awaaz register karo")
+                Text(if (enrolled) "Register my voice again" else "Register my voice")
             }
             if (enrolled) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Sirf meri awaaz par jaage", Modifier.weight(1f), fontSize = 14.sp)
+                    Text("Wake only for my voice", Modifier.weight(1f), fontSize = 14.sp)
                     Switch(checked = voiceLock, onCheckedChange = onVoiceLock)
                 }
                 OutlinedButton(onClick = onDeleteVoice, modifier = Modifier.fillMaxWidth()) {
-                    Text("Meri awaaz ka data delete karo")
+                    Text("Delete my voice data")
                 }
             }
             Text(
-                "Awaaz match koi suraksha lock nahi hai. Recording se dhokha ho sakta hai, " +
-                    "isliye call aur message par tap phir bhi lagega.",
+                "Voice matching is a convenience, not a security lock. A recording of your voice can fool it, so calls and messages still need your tap.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp)
             )
+            OutlinedButton(
+                onClick = { onSpeechLanguage(if (speechLanguage == "hi-IN") "en-IN" else "hi-IN") },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Text(if (speechLanguage == "hi-IN") "Speech: Hindi (tap for English)" else "Speech: English India (tap for Hindi)")
+            }
             OutlinedButton(onClick = onBatterySettings, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text("Battery: Unrestricted karo (zaroori)")
+                Text("Set battery to Unrestricted (required)")
             }
         }
     }

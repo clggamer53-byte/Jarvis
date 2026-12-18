@@ -7,6 +7,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import com.jarvis.ai.data.Prefs
 import java.util.Locale
 
 /**
@@ -29,7 +30,7 @@ class VoiceController(
     fun listen() {
         stop()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onProblem("Is phone par speech service nahi mili. Google app install ya enable karo.")
+            onProblem("No speech service on this phone. Install or enable the Google app.")
             return
         }
         val session = SpeechRecognizer.createSpeechRecognizer(context)
@@ -40,7 +41,7 @@ class VoiceController(
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                 finish()
-                if (heard.isNullOrBlank()) onProblem("Kuch sunai nahi diya.") else onText(heard)
+                if (heard.isNullOrBlank()) onProblem("I did not hear anything.") else onText(heard)
             }
 
             override fun onError(error: Int) {
@@ -49,12 +50,12 @@ class VoiceController(
                 onProblem(
                     when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Samajh nahi aaya. Dobara bolo."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I did not catch that. Please try again."
                         SpeechRecognizer.ERROR_NETWORK,
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Internet check karo, phir bolo."
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check your internet, then try again."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                            "Mic permission chahiye, JARVIS aur Google app dono ko."
-                        else -> "Mic mein dikkat aayi (code $error)."
+                            "Microphone permission is needed for JARVIS and the Google app."
+                        else -> "Microphone problem (code $error)."
                     }
                 )
             }
@@ -74,14 +75,14 @@ class VoiceController(
         session.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs(context).speechLanguage)
         )
         onListening(true)
     }
 
     fun speak(text: String) {
         if (!ready) return
-        speaker.language = Locale("en", "IN")
+        Speech.prepare(speaker, text)
         speaker.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
     }
 
@@ -102,5 +103,14 @@ class VoiceController(
         recognizer = null
         onListening(false)
         onLevel(0f)
+    }
+}
+
+/** Picks the voice language for a reply. */
+object Speech {
+    fun prepare(engine: TextToSpeech, text: String) {
+        val hindi = text.any { it in '\u0900'..'\u097F' }
+        val wanted = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
+        if (engine.setLanguage(wanted) < 0) engine.setLanguage(Locale("en", "IN"))
     }
 }

@@ -2,7 +2,9 @@ package com.jarvis.ai
 
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import com.jarvis.ai.data.Prefs
+import com.jarvis.ai.ui.LockGate
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,7 +15,7 @@ import com.jarvis.ai.ui.JarvisApp
 import com.jarvis.ai.ui.JarvisTheme
 
 /** The app starts here. */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Light icons in the status and navigation bars, because our background is black.
@@ -22,7 +24,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         takeCommand(intent)
-        setContent { JarvisTheme { JarvisApp() } }
+        setContent { JarvisTheme { LockGate(this, Prefs(this)) { JarvisApp() } } }
     }
 
     override fun onNewIntent(intent: Intent) {

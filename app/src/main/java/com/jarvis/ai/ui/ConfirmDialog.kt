@@ -18,11 +18,11 @@ import com.jarvis.ai.tools.Contact
 fun ConfirmDialog(confirm: Confirm, onChoose: (Contact) -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(if (confirm.message == null) "Call karna hai?" else "WhatsApp kholna hai?") },
+        title = { Text(if (confirm.message == null) "Make this call?" else "Open WhatsApp chat?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!confirm.message.isNullOrEmpty()) Text("Message: ${confirm.message}")
-                Text("Sahi naam par tap karo:")
+                Text("Tap the right contact:")
                 confirm.choices.forEach { contact ->
                     OutlinedButton(onClick = { onChoose(contact) }, modifier = Modifier.fillMaxWidth()) {
                         Text("${contact.name}\n${contact.number}")
