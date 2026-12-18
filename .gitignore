@@ -33,3 +33,7 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Downloaded by the build (voice models and library)
+app/libs/
+app/src/main/assets/

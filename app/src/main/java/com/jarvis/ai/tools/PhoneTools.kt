@@ -14,7 +14,11 @@ import com.jarvis.ai.brain.Page
 import java.util.Locale
 
 /** Runs a command using official Android features, and says what really happened. */
-class PhoneTools(private val context: Context) {
+class PhoneTools(
+    private val context: Context,
+    /** Where screens are opened. The wake word service replaces this, because Android blocks it in the background. */
+    private val launch: ((Intent) -> Unit)? = null
+) {
 
     fun run(command: Command): String = try {
         when (command) {
@@ -49,7 +53,7 @@ class PhoneTools(private val context: Context) {
         "Ye kaam nahi ho paya. Is phone par iske liye app nahi mila."
     }
 
-    private fun start(intent: Intent) = context.startActivity(intent)
+    private fun start(intent: Intent) = launch?.invoke(intent) ?: context.startActivity(intent)
 
     private fun openApp(name: String): String {
         val manager = context.packageManager

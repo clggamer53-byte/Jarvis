@@ -2,7 +2,19 @@ package com.jarvis.ai.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.compose.runtime.LaunchedEffect
+import com.jarvis.ai.data.Prefs
+import com.jarvis.ai.voice.VoiceLock
+import com.jarvis.ai.voice.WakeKeywords
+import com.jarvis.ai.voice.WakeService
+import com.jarvis.ai.voice.WakeStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -156,6 +168,8 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     }
 
     fun onMicClick() {
+        // The microphone can serve only one listener, so hands-free mode steps aside.
+        if (WakeStatus.running) WakeService.stop(context)
         if (model.listening) {
             voice.stop()
         } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -164,6 +178,66 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
             voice.listen()
         } else {
             askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    // Hands-free ("Hey Jarvis") settings.
+    val prefs = remember { Prefs(context) }
+    val voiceLock = remember { VoiceLock(context) }
+    DisposableEffect(Unit) { onDispose { voiceLock.release() } }
+    var phrase by remember { mutableStateOf(prefs.wakePhrase) }
+    var enrolled by remember { mutableStateOf(voiceLock.enrolled()) }
+    var lockOn by remember { mutableStateOf(prefs.voiceLock) }
+    var enrolMessage by remember { mutableStateOf("") }
+    var enrolNow by remember { mutableStateOf(false) }
+
+    fun startWake() {
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        WakeService.start(context)
+    }
+    val askMicForWake = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) startWake() else WakeStatus.message = "Mic permission ke bina hands-free nahi chalega."
+    }
+    val askMicForEnrol = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { ok -> if (ok) enrolNow = true else enrolMessage = "Mic permission chahiye." }
+
+    LaunchedEffect(enrolNow) {
+        if (!enrolNow) return@LaunchedEffect
+        val clips = mutableListOf<FloatArray>()
+        for (i in 1..3) {
+            enrolMessage = "Bolo \"${prefs.wakePhrase}\" ($i/3). 3 second record hoga..."
+            delay(900)
+            val clip = withContext(Dispatchers.IO) { VoiceLock.record(3) }
+            if (clip == null) {
+                enrolMessage = "Mic nahi khul paya."
+                enrolNow = false
+                return@LaunchedEffect
+            }
+            clips.add(clip)
+        }
+        enrolMessage = "Awaaz process ho rahi hai..."
+        enrolMessage = try {
+            withContext(Dispatchers.IO) { voiceLock.enrol(clips) }
+            enrolled = true
+            "Awaaz register ho gayi. Ab \"Sirf meri awaaz\" on karke test karo."
+        } catch (e: Throwable) {
+            "Awaaz register nahi ho paayi."
+        }
+        enrolNow = false
+    }
+
+    val pendingCommand = WakeStatus.pendingCommand
+    LaunchedEffect(pendingCommand) {
+        if (pendingCommand != null) {
+            WakeStatus.pendingCommand = null
+            tab = Tab.HOME
+            val reply = model.send(pendingCommand, ::run)
+            model.status = "Aap: $pendingCommand\n\n$reply"
         }
     }
 
@@ -213,7 +287,53 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(model.listening, model.level, model.status, ::onMicClick)
+                Tab.HOME -> HomeScreen(model.listening, model.level, model.status, ::onMicClick) {
+                    WakeCard(
+                        running = WakeStatus.running,
+                        message = WakeStatus.message,
+                        phrase = phrase,
+                        enrolled = enrolled,
+                        voiceLock = lockOn,
+                        enrolMessage = enrolMessage,
+                        onRunning = { on ->
+                            if (!on) WakeService.stop(context)
+                            else if (granted(Manifest.permission.RECORD_AUDIO)) startWake()
+                            else askMicForWake.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        onSavePhrase = { text ->
+                            val clean = text.trim().lowercase()
+                            val vocab = context.assets.open("kws/tokens.txt").bufferedReader()
+                                .useLines { lines -> lines.map { it.substringBefore(' ') }.toSet() }
+                            if (WakeKeywords.line(clean, vocab) == null) {
+                                enrolMessage = "Ye wake word nahi ban sakta. 1 se 4 English shabd use karo."
+                            } else {
+                                prefs.wakePhrase = clean
+                                phrase = clean
+                                enrolMessage = "Save ho gaya. Hands-free band karke dobara on karo, aur awaaz dobara register karo."
+                            }
+                        },
+                        onEnrol = {
+                            when {
+                                WakeStatus.running -> enrolMessage = "Pehle Hands-free band karo."
+                                granted(Manifest.permission.RECORD_AUDIO) -> enrolNow = true
+                                else -> askMicForEnrol.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onDeleteVoice = {
+                            voiceLock.delete()
+                            enrolled = false
+                            lockOn = false
+                            prefs.voiceLock = false
+                            enrolMessage = "Awaaz ka data delete ho gaya."
+                        },
+                        onVoiceLock = { lockOn = it; prefs.voiceLock = it },
+                        onBatterySettings = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                            )
+                        }
+                    )
+                }
                 Tab.CHAT -> ChatScreen(model.messages) { text -> model.send(text, ::run) }
                 Tab.HISTORY -> HistoryScreen(model.history)
                 Tab.PRIVACY -> PrivacyScreen(model::clearAll)

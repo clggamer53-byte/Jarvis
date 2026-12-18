@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 
 private val integrations = listOf(
     "Claude AI" to "Not connected. Phase 4",
-    "Voice" to "Working. Tap Speak on Home. Wake word comes later",
+    "Voice and wake word" to "Working. Hands-free card on Home",
     "Alarms, camera, settings" to "Working. Type commands in Chat",
     "Phone calls" to "Working. Asks before calling",
     "WhatsApp" to "Working. You press Send",

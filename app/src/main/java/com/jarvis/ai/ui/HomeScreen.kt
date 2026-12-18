@@ -37,7 +37,10 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 @Composable
-fun HomeScreen(listening: Boolean, level: Float, status: String, onMicClick: () -> Unit) {
+fun HomeScreen(
+    listening: Boolean, level: Float, status: String, onMicClick: () -> Unit,
+    extra: @Composable () -> Unit = {}
+) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -64,6 +67,7 @@ fun HomeScreen(listening: Boolean, level: Float, status: String, onMicClick: () 
         ) {
             Text(if (listening) "Stop" else "🎤  Speak", fontSize = 18.sp)
         }
+        extra()
     }
 }
 

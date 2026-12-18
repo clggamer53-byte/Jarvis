@@ -38,6 +38,19 @@ jobs:
             -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Download voice library and models
+        run: |
+          B=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          mkdir -p app/libs app/src/main/assets/kws /tmp/kws
+          curl -fL --retry 3 -o app/libs/sherpa-onnx-2.0.4.aar $B/v2.0.4/sherpa-onnx-2.0.4.aar
+          curl -fL --retry 3 $B/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar xj -C /tmp/kws
+          K=/tmp/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          cp $K/encoder-epoch-12-avg-2-chunk-16-left-64.onnx app/src/main/assets/kws/encoder.onnx
+          cp $K/decoder-epoch-12-avg-2-chunk-16-left-64.onnx app/src/main/assets/kws/decoder.onnx
+          cp $K/joiner-epoch-12-avg-2-chunk-16-left-64.onnx app/src/main/assets/kws/joiner.onnx
+          cp $K/tokens.txt $K/keywords.txt app/src/main/assets/kws/
+          curl -fL --retry 3 -o app/src/main/assets/speaker.onnx $B/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+
       - name: Test
         run: gradle testDebugUnitTest --no-daemon
 

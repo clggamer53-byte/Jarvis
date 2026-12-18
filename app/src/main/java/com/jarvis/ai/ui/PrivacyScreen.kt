@@ -29,7 +29,7 @@ fun PrivacyScreen(onDeleteAll: () -> Unit) {
     ) {
         ScreenTitle("Privacy")
         InfoCard("Right now", "Mic is used only after you tap Speak. Your phone's speech service (often Google) may process that audio online. JARVIS saves no audio. Contacts are searched on the phone only when you ask to call or message. Deleting chat does not cancel reminders already set.")
-        InfoCard("Stored data", "Chat and history stay in memory only and vanish when the app closes.")
+        InfoCard("Stored data", "Chat and history stay in memory only. Your voice match data (if registered) is saved encrypted on this phone. Hands-free mode keeps the mic on and shows a notification; audio is analysed in memory and never saved.")
         InfoCard("Fingerprint lock", "Coming in Phase 9")
         InfoCard("Encrypted memory", "Coming in Phase 9")
         OutlinedButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth()) {
