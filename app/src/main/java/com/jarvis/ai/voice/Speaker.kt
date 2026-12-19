@@ -214,10 +214,10 @@ class Speaker(private val context: Context) {
         if (track === audio) { try { audio.stop(); audio.release() } catch (_: Exception) {}; track = null }
     }
 
-    private companion object {
-        val TTS_MODELS = listOf("gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
-        @Volatile var model = 0
-        @Volatile var pausedUntil = 0L
+    companion object {
+        private val TTS_MODELS = listOf("gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
+        @Volatile private var model = 0
+        @Volatile private var pausedUntil = 0L
 
         /** What went wrong last time the natural voice was tried (empty if it worked). Shown in Settings. */
         @Volatile var lastIssue = ""
