@@ -8,6 +8,9 @@ import com.jarvis.ai.tools.Contact
 import com.jarvis.ai.tools.Contacts
 import com.jarvis.ai.tools.DeviceTools
 import com.jarvis.ai.tools.JarvisAccess
+import com.jarvis.ai.tools.LocationTools
+import android.content.Intent
+import android.net.Uri
 import com.jarvis.ai.data.MemoryStore
 import com.jarvis.ai.data.ProxyConfig
 import java.io.IOException
@@ -65,7 +68,7 @@ class Assistant(private val context: Context) {
         Conversation.turns.takeLast(12).forEach { (role, content) ->
             messages.put(JSONObject().put("role", role).put("content", content))
         }
-        messages.put(JSONObject().put("role", "user").put("content", text))
+        messages.put(JSONObject().put("role", "user").put("content", withHints(text)))
 
         var answer = ""
         repeat(5) {
@@ -154,7 +157,7 @@ class Assistant(private val context: Context) {
                     .put("parts", JSONArray().put(JSONObject().put("text", content)))
             )
         }
-        contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text))))
+        contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", withHints(text)))))
 
         var answer = ""
         repeat(5) {
@@ -278,6 +281,16 @@ class Assistant(private val context: Context) {
         when (name) {
             "call_contact" -> return withContext(Dispatchers.IO) { callContact(input) }
             "send_whatsapp" -> return sendWhatsApp(input, executor)
+            "my_location" -> return withContext(Dispatchers.IO) { LocationTools(context).where() }
+            "weather" -> return withContext(Dispatchers.IO) { LocationTools(context).weather(input.optString("place")) }
+            "route_info" -> return withContext(Dispatchers.IO) { LocationTools(context).routes(input.optString("destination")) }
+            "navigate" -> return navigate(input, executor)
+            "maps_search" -> {
+                val q = input.optString("query")
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q)))
+                    .setPackage("com.google.android.apps.maps")
+                return withContext(Dispatchers.Main) { executor(Command.OpenIntent(intent, "Opened Google Maps showing \"$q\" near the user.")) }
+            }
             "phone_status" -> return withContext(Dispatchers.IO) { DeviceTools(context).status() }
             "set_volume" -> return DeviceTools(context).setVolume(input.optString("kind", "media"), input.optInt("percent", 50))
             "flashlight" -> return DeviceTools(context).flashlight(input.optBoolean("on", true))
@@ -295,6 +308,14 @@ class Assistant(private val context: Context) {
         return withContext(Dispatchers.Main) { executor(command) }
     }
 
+    /** Adds the recognizer's other guesses, so the AI can fix words that were misheard. Used once. */
+    private fun withHints(text: String): String {
+        val other = com.jarvis.ai.voice.Hearing.alternatives
+        com.jarvis.ai.voice.Hearing.alternatives = emptyList()
+        if (other.isEmpty()) return text
+        return text + "\n(Speech recognition may have misheard. Other possibilities: " + other.joinToString(" | ") + ". Use whichever makes sense.)"
+    }
+
     private fun pick(name: String): Pair<Contact?, String?> {
         val matches = try { Contacts.find(context, name) } catch (e: SecurityException) {
             return null to "I need the Contacts permission. Open JARVIS and allow it."
@@ -303,6 +324,17 @@ class Assistant(private val context: Context) {
             matches.isEmpty() -> null to "There is no contact named \"$name\"."
             matches.size > 1 -> null to "Several contacts match: ${matches.joinToString { it.name }}. Ask the user which one."
             else -> matches[0] to null
+        }
+    }
+
+    private suspend fun navigate(input: JSONObject, executor: (Command) -> String): String {
+        val place = input.optString("destination")
+        if (place.isBlank()) return "Error: no destination."
+        val mode = when (input.optString("mode").lowercase()) { "walk", "walking" -> "w"; "bike", "bicycle" -> "b"; else -> "d" }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(place) + "&mode=" + mode))
+            .setPackage("com.google.android.apps.maps")
+        return withContext(Dispatchers.Main) {
+            executor(Command.OpenIntent(intent, "Opened Google Maps navigation to $place. Maps shows live traffic, the fastest route and the arrival time."))
         }
     }
 
@@ -377,6 +409,7 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - You have a web_search tool with live Google Search. Use it for anything current or changeable: news, weather, scores, prices, who holds a role now, recent events, anything after your training. Search first, then answer in your own short words and say you checked the web. Do not use it for things you know well. If the tool result starts with "Error", tell the user the exact reason in one short sentence; never pretend you searched.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages: first call the tool WITHOUT confirmed, read back who and what, and ask the user to say yes. Only after a clear yes call it again with confirmed=true. Never set confirmed=true on your own. Say the call or message is being made only if the tool result says so.
+- For location questions use my_location. For weather use the weather tool (it is exact, not web search). For "which route", use route_info to compare, then offer navigate: live traffic is only in Google Maps, and you must say route_info times do not include traffic. For "where is traffic" or road news use web_search. Never invent traffic conditions.
 - If asked what is wrong with the phone, call phone_status, explain the real problems in plain words, and fix what you can (set_volume, flashlight, open_settings to the right page). Settings like Wi-Fi, Bluetooth, mobile data, airplane mode and storage cleanup cannot be changed by an app: open the exact settings page and tell the user the one tap they need. Do not claim something is fixed unless you changed it.
 - Phone-call extras: answer_call, end_call work. call_screen_action (hold, add_call, merge) is best-effort: report honestly if it fails.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
@@ -421,6 +454,15 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
                 Triple("name", "string", "Contact name as the user said it, or a number*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
             .put(tool("send_whatsapp", "Send a WhatsApp message to a saved contact. Needs confirmed=true, which you set only after the user said yes to the message you read back.",
                 Triple("name", "string", "Contact name*"), Triple("message", "string", "Message text*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
+            .put(tool("my_location", "Get where the user is right now: coordinates and street address."))
+            .put(tool("weather", "Weather now and the forecast for today and tomorrow. Leave place empty for the user's current location.",
+                Triple("place", "string", "City or area name, or empty for here")))
+            .put(tool("route_info", "Compare driving routes from here to a destination: distance, time without traffic, main roads.",
+                Triple("destination", "string", "Where to go*")))
+            .put(tool("navigate", "Open Google Maps navigation to a place. Maps then shows live traffic and the fastest route.",
+                Triple("destination", "string", "Where to go*"), Triple("mode", "string", "drive, walk or bike")))
+            .put(tool("maps_search", "Show places near the user in Google Maps, such as petrol pump, hospital or restaurant.",
+                Triple("query", "string", "What to find*")))
             .put(tool("phone_status", "Get a health report of this phone: battery, storage, RAM, internet, sound, Do Not Disturb, airplane mode, location, data saver."))
             .put(tool("set_volume", "Set a volume.", Triple("kind", "string", "One of: media, ring, alarm, call*"), Triple("percent", "integer", "0 to 100*")))
             .put(tool("flashlight", "Turn the flashlight on or off.", Triple("on", "boolean", "True for on*")))

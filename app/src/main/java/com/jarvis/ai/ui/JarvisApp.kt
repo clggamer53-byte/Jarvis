@@ -222,7 +222,8 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         // Phone permissions let JARVIS call for you and tell you who is calling. Asked only for what is missing.
         val phone = listOf(
             Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS
+            Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS,
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
         ).filter { !granted(it) }
         if (phone.isNotEmpty()) askPhone.launch(phone.toTypedArray())
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -418,6 +419,11 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             )
                         }
                     )
+                    LocationCard {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                        )
+                    }
                     AccessCard(com.jarvis.ai.tools.JarvisAccess.enabled(context)) {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }

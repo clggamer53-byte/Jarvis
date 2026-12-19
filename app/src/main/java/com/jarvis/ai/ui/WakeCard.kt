@@ -134,3 +134,19 @@ fun AccessCard(enabled: Boolean, onOpenSettings: () -> Unit) {
         }
     }
 }
+
+/** Location for weather, routes and "where am I". Hands-free needs "Allow all the time". */
+@Composable
+fun LocationCard(onOpenSettings: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Location (GPS)", fontSize = 16.sp)
+            Text(
+                "Used for: where am I, weather here, routes. It is never saved or shared, only used for the question you ask. " +
+                    "For hands-free use (screen off) tap the button, open Permissions > Location, and choose Allow all the time, with Use precise location on.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Open location permission") }
+        }
+    }
+}

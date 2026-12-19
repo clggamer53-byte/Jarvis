@@ -310,7 +310,7 @@ class WakeService : Service() {
         session.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 if (session != recognizer) return
-                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                val heard = Hearing.best(results)
                 destroyRecognizer()
                 if (heard.isNullOrBlank()) quiet("I did not hear anything.") else { silent = 0; handle(heard) }
             }
@@ -331,9 +331,7 @@ class WakeService : Service() {
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         session.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs(this).speechLanguage)
+            Hearing.intent(Prefs(this))
         )
     }
 

@@ -36,7 +36,7 @@ class VoiceController(
         session.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 if (session != recognizer) return
-                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val heard = Hearing.best(results)
                     ?.firstOrNull()
                 finish()
                 if (heard.isNullOrBlank()) onProblem("I did not hear anything.") else onText(heard)
@@ -71,9 +71,7 @@ class VoiceController(
         })
         // Indian English writes Hinglish in English letters, which our commands understand.
         session.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs(context).speechLanguage)
+            Hearing.intent(Prefs(context))
         )
         onListening(true)
     }
