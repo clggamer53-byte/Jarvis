@@ -366,7 +366,13 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                         enrolMessage = enrolMessage,
                         onRunning = { on ->
                             if (!on) WakeService.stop(context)
-                            else if (granted(Manifest.permission.RECORD_AUDIO)) startWake()
+                            else if (!Settings.canDrawOverlays(context) && !prefs.overlayAsked) {
+                                // Needed so apps open by themselves after "Hey Jarvis". Shown once.
+                                prefs.overlayAsked = true
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                                )
+                            } else if (granted(Manifest.permission.RECORD_AUDIO)) startWake()
                             else askMicForWake.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         onSavePhrase = { text ->

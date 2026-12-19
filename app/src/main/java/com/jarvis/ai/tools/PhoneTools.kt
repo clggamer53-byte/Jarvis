@@ -80,7 +80,9 @@ class PhoneTools(
             it.loadLabel(manager).toString() to it.activityInfo.packageName
         }
         fun simple(s: String) = s.lowercase().replace(" ", "")
-        val wanted = simple(name)
+        val aliases = mapOf("insta" to "instagram", "yt" to "youtube", "fb" to "facebook", "gpay" to "googlepay",
+            "ig" to "instagram", "snap" to "snapchat", "wa" to "whatsapp")
+        val wanted = simple(name).let { aliases[it] ?: it }
         val exact = apps.filter { simple(it.first) == wanted }
         val matches = exact.ifEmpty { apps.filter { wanted.length >= 3 && wanted in simple(it.first) } }
             .distinctBy { it.second }

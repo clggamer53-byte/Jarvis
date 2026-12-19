@@ -2,6 +2,7 @@ package com.jarvis.ai.brain
 
 import android.content.Context
 import com.jarvis.ai.data.GeminiConfig
+import com.jarvis.ai.tools.ChannelTools
 import com.jarvis.ai.data.MemoryStore
 import com.jarvis.ai.data.ProxyConfig
 import java.io.IOException
@@ -269,6 +270,13 @@ class Assistant(private val context: Context) {
             memory.add(input.optString("fact"))
             return "Saved."
         }
+        when (name) {
+            "watch_channel" -> return withContext(Dispatchers.IO) {
+                ChannelTools(context).watch(input.optString("channel"), input.optBoolean("mine"))
+            }
+            "unwatch_channel" -> return withContext(Dispatchers.IO) { ChannelTools(context).unwatch(input.optString("channel")) }
+            "channel_updates" -> return withContext(Dispatchers.IO) { ChannelTools(context).report() }
+        }
         if (name == "web_search") return withContext(Dispatchers.IO) { searchWeb(input.optString("query")) }
         val command = toCommand(name, input) ?: return "Error: invalid or unknown tool request."
         return withContext(Dispatchers.Main) { executor(command) }
@@ -322,6 +330,8 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
+- For YouTube channels: watch_channel to start watching one (the user's own channel with mine=true), channel_updates to report what is new, unwatch_channel to stop. You can only see public uploads and view counts. You cannot read or reply to comments or upload for them: say so if asked, and offer to open YouTube Studio.
+- To open an app, call open_app at once with the name the user said. Do not ask for confirmation.
 - To play music, call play_song. Do not claim the song is playing; say you asked Spotify.
 - When the user asks you to remember something, call the remember tool.
 - For a YouTube upload, write a good title and description in the video's language, then call prepare_youtube_upload.
@@ -367,6 +377,10 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
                 Triple("title", "string", "Video title*"), Triple("description", "string", "Video description")))
             .put(tool("play_song", "Play a song in the Spotify app. Give the song and artist.",
                 Triple("query", "string", "Song name and artist, as the user said it*")))
+            .put(tool("watch_channel", "Start watching a YouTube channel for new videos. The user gets a notification for each new upload. Use mine=true for the user's own channel.",
+                Triple("channel", "string", "Channel @handle, link or name*"), Triple("mine", "boolean", "True if it is the user's own channel")))
+            .put(tool("unwatch_channel", "Stop watching a YouTube channel.", Triple("channel", "string", "Channel name or @handle*")))
+            .put(tool("channel_updates", "Check all watched channels now and report their latest videos and view counts."))
             .put(tool("web_search", "Search the live internet with Google and get a short factual answer.",
                 Triple("query", "string", "What to look up, as a clear search question*")))
             .put(tool("remember", "Save a fact about the user for future conversations.",

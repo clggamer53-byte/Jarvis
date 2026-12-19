@@ -20,6 +20,11 @@ class Prefs(context: Context) {
         get() = store.getString("speech", "en-IN") ?: "en-IN"
         set(value) = store.edit().putString("speech", value).apply()
 
+    /** The overlay permission screen was already shown once. */
+    var overlayAsked: Boolean
+        get() = store.getBoolean("overlayasked", false)
+        set(value) = store.edit().putBoolean("overlayasked", value).apply()
+
     /** Natural human voice from Gemini (falls back to the phone voice). */
     var humanVoice: Boolean
         get() = store.getBoolean("human", true)
