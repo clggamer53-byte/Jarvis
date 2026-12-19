@@ -37,7 +37,6 @@ class VoiceController(
             override fun onResults(results: Bundle?) {
                 if (session != recognizer) return
                 val heard = Hearing.best(results)
-                    ?.firstOrNull()
                 finish()
                 if (heard.isNullOrBlank()) onProblem("I did not hear anything.") else onText(heard)
             }

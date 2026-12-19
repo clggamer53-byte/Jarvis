@@ -18,7 +18,7 @@ object Hearing {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, main)
             // Hindi and English mixed in one sentence.
-            .putExtra(RecognizerIntent.EXTRA_ADDITIONAL_LANGUAGES, arrayOf(other))
+            .putExtra("android.speech.extra.ADDITIONAL_LANGUAGES", arrayOf(other))
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             // Wait a little longer before deciding you have finished, so sentences are not cut off.
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
