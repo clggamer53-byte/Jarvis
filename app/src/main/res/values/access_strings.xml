@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_description">Lets JARVIS press the Send button in WhatsApp, and Hold or Add call on the call screen, only when you ask it to. It does not read or store anything.</string>
+</resources>

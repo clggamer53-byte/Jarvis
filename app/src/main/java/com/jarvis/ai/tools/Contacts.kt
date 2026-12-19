@@ -7,6 +7,16 @@ data class Contact(val name: String, val number: String)
 
 /** Searches the phone's contacts. Nothing is copied, stored or sent anywhere. */
 object Contacts {
+    /** The saved name for an incoming number, or null. */
+    fun nameFor(context: Context, number: String): String? = try {
+        context.contentResolver.query(
+            android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)),
+            arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null
+        )?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) {
+        null
+    }
+
     fun find(context: Context, wanted: String): List<Contact> {
         val all = mutableListOf<Contact>()
         context.contentResolver.query(

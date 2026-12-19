@@ -35,6 +35,14 @@ object CommsTools {
         }
     }
 
+    /** A ready WhatsApp chat intent with the message typed in, or null if WhatsApp is not installed. */
+    fun whatsAppIntent(context: Context, contact: Contact, message: String): Intent? {
+        val text = if (message.isEmpty()) "" else "?text=" + Uri.encode(message)
+        val link = Uri.parse("https://wa.me/${international(contact.number)}$text")
+        val pkg = whatsAppPackages.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null } ?: return null
+        return Intent(Intent.ACTION_VIEW, link).setPackage(pkg)
+    }
+
     fun whatsApp(context: Context, contact: Contact, message: String): String {
         val text = if (message.isEmpty()) "" else "?text=" + Uri.encode(message)
         val link = Uri.parse("https://wa.me/${international(contact.number)}$text")

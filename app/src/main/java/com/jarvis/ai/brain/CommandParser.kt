@@ -2,6 +2,8 @@ package com.jarvis.ai.brain
 
 /** Everything JARVIS can do without Claude. */
 sealed interface Command {
+    /** Opens a ready-made screen (used by the AI for WhatsApp). [result] is what the AI is told. */
+    data class OpenIntent(val intent: android.content.Intent, val result: String) : Command
     data class OpenApp(val name: String) : Command
     data class Website(val url: String) : Command
     data class Alarm(val hour: Int, val minute: Int) : Command
@@ -22,7 +24,10 @@ sealed interface Command {
 
 enum class Media { PHOTO, VIDEO, ANY }
 
-enum class Page { MAIN, WIFI, BLUETOOTH, DISPLAY, SOUND, BATTERY }
+enum class Page {
+    MAIN, WIFI, BLUETOOTH, DISPLAY, SOUND, BATTERY,
+    STORAGE, APPS, LOCATION, DATA, AIRPLANE, ACCESSIBILITY, SECURITY, LANGUAGE, DATE, NFC, BATTERY_SAVER
+}
 
 /** Simple keyword rules for English and Hinglish. Claude replaces this later. */
 object CommandParser {

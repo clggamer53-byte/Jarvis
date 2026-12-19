@@ -216,7 +216,15 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     var enrolMessage by remember { mutableStateOf("") }
     var enrolNow by remember { mutableStateOf(false) }
 
+    val askPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+
     fun startWake() {
+        // Phone permissions let JARVIS call for you and tell you who is calling. Asked only for what is missing.
+        val phone = listOf(
+            Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS
+        ).filter { !granted(it) }
+        if (phone.isNotEmpty()) askPhone.launch(phone.toTypedArray())
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -410,6 +418,9 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             )
                         }
                     )
+                    AccessCard(com.jarvis.ai.tools.JarvisAccess.enabled(context)) {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
                     OverlayCard(Settings.canDrawOverlays(context)) {
                         context.startActivity(
                             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))

@@ -3,6 +3,11 @@ package com.jarvis.ai.brain
 import android.content.Context
 import com.jarvis.ai.data.GeminiConfig
 import com.jarvis.ai.tools.ChannelTools
+import com.jarvis.ai.tools.CommsTools
+import com.jarvis.ai.tools.Contact
+import com.jarvis.ai.tools.Contacts
+import com.jarvis.ai.tools.DeviceTools
+import com.jarvis.ai.tools.JarvisAccess
 import com.jarvis.ai.data.MemoryStore
 import com.jarvis.ai.data.ProxyConfig
 import java.io.IOException
@@ -271,6 +276,14 @@ class Assistant(private val context: Context) {
             return "Saved."
         }
         when (name) {
+            "call_contact" -> return withContext(Dispatchers.IO) { callContact(input) }
+            "send_whatsapp" -> return sendWhatsApp(input, executor)
+            "phone_status" -> return withContext(Dispatchers.IO) { DeviceTools(context).status() }
+            "set_volume" -> return DeviceTools(context).setVolume(input.optString("kind", "media"), input.optInt("percent", 50))
+            "flashlight" -> return DeviceTools(context).flashlight(input.optBoolean("on", true))
+            "answer_call" -> return DeviceTools(context).answerCall()
+            "end_call" -> return DeviceTools(context).endCall()
+            "call_screen_action" -> return DeviceTools(context).callScreen(input.optString("action"))
             "watch_channel" -> return withContext(Dispatchers.IO) {
                 ChannelTools(context).watch(input.optString("channel"), input.optBoolean("mine"))
             }
@@ -280,6 +293,43 @@ class Assistant(private val context: Context) {
         if (name == "web_search") return withContext(Dispatchers.IO) { searchWeb(input.optString("query")) }
         val command = toCommand(name, input) ?: return "Error: invalid or unknown tool request."
         return withContext(Dispatchers.Main) { executor(command) }
+    }
+
+    private fun pick(name: String): Pair<Contact?, String?> {
+        val matches = try { Contacts.find(context, name) } catch (e: SecurityException) {
+            return null to "I need the Contacts permission. Open JARVIS and allow it."
+        }
+        return when {
+            matches.isEmpty() -> null to "There is no contact named \"$name\"."
+            matches.size > 1 -> null to "Several contacts match: ${matches.joinToString { it.name }}. Ask the user which one."
+            else -> matches[0] to null
+        }
+    }
+
+    private fun callContact(input: JSONObject): String {
+        val name = input.optString("name")
+        val digits = name.count { it.isDigit() }
+        val (contact, problem) = if (digits >= 5) Contact(name, name) to null else pick(name)
+        if (contact == null) return problem ?: "Contact not found."
+        if (!input.optBoolean("confirmed")) {
+            return "Found ${contact.name}. NOT calling yet: ask the user to confirm (for example: Call ${contact.name}?). After they say yes, call this tool again with confirmed=true."
+        }
+        return DeviceTools(context).placeCall(contact)
+    }
+
+    private suspend fun sendWhatsApp(input: JSONObject, executor: (Command) -> String): String {
+        val message = input.optString("message")
+        val (contact, problem) = withContext(Dispatchers.IO) { pick(input.optString("name")) }
+        if (contact == null) return problem ?: "Contact not found."
+        if (!input.optBoolean("confirmed")) {
+            return "Ready: message \"$message\" to ${contact.name}. NOT sent yet: read the message back and ask the user to say yes. After they say yes, call this tool again with confirmed=true."
+        }
+        val intent = CommsTools.whatsAppIntent(context, contact, message) ?: return "WhatsApp is not installed."
+        val auto = message.isNotEmpty() && JarvisAccess.enabled(context)
+        if (auto) JarvisAccess.armSend()
+        val result = if (auto) "WhatsApp opened with the message for ${contact.name}, and JARVIS is pressing Send. I cannot see delivery, so do not say it was delivered."
+            else "WhatsApp opened with the message typed. It is NOT sent: the user must press Send (turn on the JARVIS accessibility helper in Settings for automatic sending)."
+        return withContext(Dispatchers.Main) { executor(Command.OpenIntent(intent, result)) }
     }
 
     private fun toCommand(name: String, input: JSONObject): Command? = try {
@@ -298,8 +348,6 @@ class Assistant(private val context: Context) {
             "battery_status" -> Command.Battery
             "open_camera" -> Command.Camera
             "open_settings" -> Command.Settings(Page.valueOf(input.getString("page").uppercase()))
-            "call_contact" -> Command.Call(input.getString("name"))
-            "send_whatsapp" -> Command.WhatsApp(input.getString("name"), input.optString("message"))
             "share_media" -> Command.Share(Media.valueOf(input.getString("kind").uppercase()))
             "play_song" -> Command.Spotify(input.optString("query"))
             "prepare_youtube_upload" ->
@@ -328,7 +376,9 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Answer general questions directly and honestly. If you are unsure, say so.
 - You have a web_search tool with live Google Search. Use it for anything current or changeable: news, weather, scores, prices, who holds a role now, recent events, anything after your training. Search first, then answer in your own short words and say you checked the web. Do not use it for things you know well. If the tool result starts with "Error", tell the user the exact reason in one short sentence; never pretend you searched.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
-- Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
+- Calls and WhatsApp messages: first call the tool WITHOUT confirmed, read back who and what, and ask the user to say yes. Only after a clear yes call it again with confirmed=true. Never set confirmed=true on your own. Say the call or message is being made only if the tool result says so.
+- If asked what is wrong with the phone, call phone_status, explain the real problems in plain words, and fix what you can (set_volume, flashlight, open_settings to the right page). Settings like Wi-Fi, Bluetooth, mobile data, airplane mode and storage cleanup cannot be changed by an app: open the exact settings page and tell the user the one tap they need. Do not claim something is fixed unless you changed it.
+- Phone-call extras: answer_call, end_call work. call_screen_action (hold, add_call, merge) is best-effort: report honestly if it fails.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
 - For YouTube channels: watch_channel to start watching one (the user's own channel with mine=true), channel_updates to report what is new, unwatch_channel to stop. You can only see public uploads and view counts. You cannot read or reply to comments or upload for them: say so if asked, and offer to open YouTube Studio.
 - To open an app, call open_app at once with the name the user said. Do not ask for confirmation.
@@ -355,7 +405,7 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
     private fun tools(): JSONArray {
         val settingsTool = tool(
             "open_settings", "Open a phone settings page. The user changes the setting themselves.",
-            Triple("page", "string", "One of: main, wifi, bluetooth, display, sound, battery*")
+            Triple("page", "string", "One of: main, wifi, bluetooth, display, sound, battery, storage, apps, location, data, airplane, accessibility, security, language, date, nfc, battery_saver*")
         )
         return JSONArray()
             .put(tool("open_app", "Open an installed app by its name.", Triple("name", "string", "App name*")))
@@ -367,10 +417,16 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
             .put(tool("battery_status", "Get the battery level."))
             .put(tool("open_camera", "Open the camera app."))
             .put(settingsTool)
-            .put(tool("call_contact", "Prepare a phone call to a saved contact. The user confirms on screen.",
-                Triple("name", "string", "Contact name as the user said it*")))
-            .put(tool("send_whatsapp", "Prepare a WhatsApp message to a saved contact. The user confirms and presses Send.",
-                Triple("name", "string", "Contact name*"), Triple("message", "string", "Message text")))
+            .put(tool("call_contact", "Call a saved contact (or a phone number). Needs confirmed=true, which you set only after the user said yes.",
+                Triple("name", "string", "Contact name as the user said it, or a number*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
+            .put(tool("send_whatsapp", "Send a WhatsApp message to a saved contact. Needs confirmed=true, which you set only after the user said yes to the message you read back.",
+                Triple("name", "string", "Contact name*"), Triple("message", "string", "Message text*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
+            .put(tool("phone_status", "Get a health report of this phone: battery, storage, RAM, internet, sound, Do Not Disturb, airplane mode, location, data saver."))
+            .put(tool("set_volume", "Set a volume.", Triple("kind", "string", "One of: media, ring, alarm, call*"), Triple("percent", "integer", "0 to 100*")))
+            .put(tool("flashlight", "Turn the flashlight on or off.", Triple("on", "boolean", "True for on*")))
+            .put(tool("answer_call", "Answer the ringing phone call."))
+            .put(tool("end_call", "End or reject the current phone call."))
+            .put(tool("call_screen_action", "Press a button on the in-call screen. This may not work on every phone.", Triple("action", "string", "One of: hold, add_call, merge, speaker, mute*")))
             .put(tool("share_media", "Let the user pick a photo or video and share it through WhatsApp.",
                 Triple("kind", "string", "One of: photo, video, any*")))
             .put(tool("prepare_youtube_upload", "Copy a title and description, then let the user pick a video to share to YouTube.",

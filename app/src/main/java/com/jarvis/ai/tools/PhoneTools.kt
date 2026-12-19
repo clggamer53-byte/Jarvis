@@ -43,6 +43,10 @@ class PhoneTools(
                 "Opened the settings page. You need to make the change yourself."
             }
             is Command.Spotify -> playSong(command.query)
+            is Command.OpenIntent -> {
+                start(command.intent)
+                command.result
+            }
             // These need confirmation or a file picker, so the screen handles them.
             is Command.Call, is Command.Dial, is Command.WhatsApp, is Command.Share, is Command.YouTube ->
                 error("Handled in JarvisApp")
@@ -133,5 +137,16 @@ class PhoneTools(
         Page.DISPLAY -> Settings.ACTION_DISPLAY_SETTINGS
         Page.SOUND -> Settings.ACTION_SOUND_SETTINGS
         Page.BATTERY -> Intent.ACTION_POWER_USAGE_SUMMARY
+        Page.STORAGE -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+        Page.APPS -> Settings.ACTION_APPLICATION_SETTINGS
+        Page.LOCATION -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+        Page.DATA -> Settings.ACTION_DATA_USAGE_SETTINGS
+        Page.AIRPLANE -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+        Page.ACCESSIBILITY -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+        Page.SECURITY -> Settings.ACTION_SECURITY_SETTINGS
+        Page.LANGUAGE -> Settings.ACTION_LOCALE_SETTINGS
+        Page.DATE -> Settings.ACTION_DATE_SETTINGS
+        Page.NFC -> Settings.ACTION_NFC_SETTINGS
+        Page.BATTERY_SAVER -> Settings.ACTION_BATTERY_SAVER_SETTINGS
     }
 }

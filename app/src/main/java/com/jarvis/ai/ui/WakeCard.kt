@@ -115,3 +115,22 @@ fun OverlayCard(allowed: Boolean, onOpenSettings: () -> Unit) {
         }
     }
 }
+
+/** The helper that presses Send in WhatsApp and call-screen buttons. Off until the user turns it on in Android. */
+@Composable
+fun AccessCard(enabled: Boolean, onOpenSettings: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Press buttons for me (WhatsApp Send, Hold)", fontSize = 16.sp)
+            Text(
+                if (enabled) "On. After you say yes, JARVIS presses Send in WhatsApp by itself. It acts only when you have just asked, and it reads and stores nothing."
+                else "Off. Without it JARVIS types the WhatsApp message but you press Send. To turn it on: tap the button, open Installed apps, tap JARVIS AI, switch it on. " +
+                    "If Android says Restricted setting: go to Settings > Apps > JARVIS AI, tap the three dots at the top right, choose Allow restricted settings, then try again.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(if (enabled) "Open accessibility settings" else "Turn on in Android settings")
+            }
+        }
+    }
+}

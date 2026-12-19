@@ -36,6 +36,7 @@ import java.util.Locale
 import android.os.VibrationEffect
 import android.os.Vibrator
 import com.jarvis.ai.brain.Assistant
+import com.jarvis.ai.tools.Contacts as Tools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,68 @@ class WakeService : Service() {
     /** After "Hey Jarvis" the conversation stays open until the user says stop. */
     private var conversation = false
     private var silent = 0
+
+    // Incoming calls: announce who is calling, then listen once for answer / reject.
+    private var callMode = false
+    private var callPending: String? = null
+    private var ringing = false
+    private var announced = false
+    private var ringNumber: String? = null
+    private val ringReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val state = intent?.getStringExtra(android.telephony.TelephonyManager.EXTRA_STATE) ?: return
+            if (state == android.telephony.TelephonyManager.EXTRA_STATE_RINGING) {
+                val number = intent.getStringExtra(android.telephony.TelephonyManager.EXTRA_INCOMING_NUMBER)
+                if (number != null) ringNumber = number
+                if (!ringing) {
+                    ringing = true
+                    announced = false
+                    // The number can arrive a moment later, so wait a little before announcing.
+                    main.postDelayed({ announceRing() }, if (number != null) 0L else 1500L)
+                } else if (number != null && !announced) {
+                    main.post { announceRing() }
+                }
+            } else {
+                ringing = false
+                announced = false
+                ringNumber = null
+                if (callMode) {
+                    callMode = false
+                    destroyRecognizer()
+                    speaker?.stop()
+                    resume(null)
+                }
+            }
+        }
+    }
+
+    private fun announceRing() {
+        if (!alive || !ringing || announced) return
+        announced = true
+        val number = ringNumber
+        val name = if (number != null) Tools.nameFor(this, number) ?: number.filter { it.isDigit() || it == '+' }.let { digits ->
+            digits.toList().joinToString(" ")
+        } else "an unknown number"
+        callPending = name
+        // Stop the wake-word microphone so the recognizer can use it.
+        if (capturing) {
+            capturing = false
+        } else {
+            destroyRecognizer()
+            speaker?.stop()
+            startCallPrompt()
+        }
+    }
+
+    private fun startCallPrompt() {
+        val name = callPending ?: return
+        callPending = null
+        callMode = true
+        WakeStatus.message = "Incoming call from $name"
+        val voice = speaker
+        val line = "Call from $name. Say answer, or reject."
+        if (voice == null) listenForCommand() else voice.speak(line) { if (callMode) listenForCommand() }
+    }
     @Volatile private var capturing = false
     private var spotter: KeywordSpotter? = null
     private var lock: VoiceLock? = null
@@ -83,6 +146,11 @@ class WakeService : Service() {
         WakeStatus.running = true
         WakeStatus.message = "Say \"${Prefs(this).wakePhrase}\""
         speaker = Speaker(this).also { it.prefetch(GREETING) }
+        try {
+            registerReceiver(ringReceiver, android.content.IntentFilter(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED))
+        } catch (e: Exception) {
+            // No phone permission yet: calls simply are not announced.
+        }
         startCapture()
         return START_NOT_STICKY
     }
@@ -205,6 +273,7 @@ class WakeService : Service() {
         }
         capturing = false
         if (woke != null) main.post { beepThenListen() }
+        else if (callPending != null) main.post { startCallPrompt() }
         else if (alive) main.post { stopSelf() }
     }
 
@@ -275,6 +344,19 @@ class WakeService : Service() {
 
     /** Android blocks apps from opening screens on their own, so those steps become a notification tap. */
     private fun handle(heard: String) {
+        if (callMode) {
+            callMode = false
+            val t = heard.lowercase()
+            val tools = com.jarvis.ai.tools.DeviceTools(this)
+            val reply = when {
+                Regex("answer|pick|uthao|utha|receive|haan|yes|हाँ|उठा").containsMatchIn(t) -> tools.answerCall()
+                Regex("reject|cut|decline|end|kaat|katt|band|no\\b|nahi|काट|नहीं").containsMatchIn(t) -> tools.endCall()
+                else -> "I left the call ringing."
+            }
+            WakeStatus.message = "You: $heard\n$reply"
+            say(reply)
+            return
+        }
         if (isStop(heard)) {
             conversation = false
             WakeStatus.message = "You: $heard\nConversation ended."
@@ -346,6 +428,7 @@ class WakeService : Service() {
 
     /** Nothing was said: keep listening, but give up after a while to save the battery. */
     private fun quiet(note: String) {
+        if (callMode) { callMode = false; resume(note); return }
         if (!conversation) { resume(note); return }
         silent++
         if (silent >= SILENT_LIMIT) {
@@ -369,6 +452,7 @@ class WakeService : Service() {
     override fun onDestroy() {
         alive = false
         capturing = false
+        try { unregisterReceiver(ringReceiver) } catch (_: Exception) {}
         scope.cancel()
         destroyRecognizer()
         speaker?.release()
