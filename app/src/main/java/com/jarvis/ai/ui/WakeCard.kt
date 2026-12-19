@@ -97,3 +97,21 @@ fun WakeCard(
         }
     }
 }
+
+/** Lets hands-free commands open apps (like Spotify) without a notification tap. */
+@Composable
+fun OverlayCard(allowed: Boolean, onOpenSettings: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Open apps hands-free", fontSize = 16.sp)
+            Text(
+                if (allowed) "Allowed. When you say Hey Jarvis, apps like Spotify, the camera and Clock open by themselves."
+                else "Not allowed yet. Without this, Android makes you tap a notification to open apps after a hands-free command. Tap the button, find JARVIS AI, and allow Display over other apps.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(if (allowed) "Change in Android settings" else "Allow in Android settings")
+            }
+        }
+    }
+}

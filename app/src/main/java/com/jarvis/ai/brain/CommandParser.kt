@@ -15,6 +15,7 @@ sealed interface Command {
     data class WhatsApp(val name: String, val message: String) : Command
     data class Share(val kind: Media) : Command
     data class YouTube(val title: String, val description: String) : Command
+    data class Spotify(val query: String) : Command
     data object Refused : Command
     data object Unknown : Command
 }
@@ -96,6 +97,8 @@ object CommandParser {
 
         if ("alarm" in text) return alarm(text)
 
+        song(text)?.let { return it }
+
         website.find(text)?.let {
             val address = it.groupValues[1]
             return Command.Website(if (address.startsWith("http")) address else "https://$address")
@@ -108,6 +111,18 @@ object CommandParser {
         val app = openBefore.find(text) ?: openAfter.find(text)
         if (app != null) return Command.OpenApp(app.groupValues[1].removeSuffix(" app").trim())
         return Command.Unknown
+    }
+
+    private val playVerb = Regex("""\b(play|chalao|chala do|chalado|bajao|baja do|bajado|laga do|lagao|lagado|sunao|suna do)\b""")
+    private val songCue = Regex("""\b(spotify|song|songs|gana|gaana|gaane|music)\b""")
+    private val songFiller = Regex("""\b(spotify|song|songs|gana|gaana|gaane|music|please|ka|ki|ke|wala|wali|mera|mujhe|hey|jarvis|on|in|par|pe|mein|se)\b""")
+
+    /** "Play Kesariya", "Kesariya song chalao", "play Tum Hi Ho on Spotify". */
+    private fun song(text: String): Command? {
+        if (!playVerb.containsMatchIn(text)) return null
+        if (!songCue.containsMatchIn(text) && !text.startsWith("play ")) return null
+        val query = songFiller.replace(playVerb.replace(text, " "), " ").replace(Regex("\\s+"), " ").trim()
+        return Command.Spotify(query)
     }
 
     private fun settingsPage(text: String): Page? {

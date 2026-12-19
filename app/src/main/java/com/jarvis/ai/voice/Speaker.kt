@@ -11,6 +11,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import com.jarvis.ai.data.GeminiConfig
 import com.jarvis.ai.data.Prefs
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineScope
@@ -51,9 +52,10 @@ class Speaker(private val context: Context) {
         }
         job = scope.launch {
             val chunks = split(clean)
+            val cache = cacheFile(clean, chunks.size)
             var played = false
             try {
-                var next = async { fetch(key, chunks[0]) }
+                var next = async { load(key, chunks[0], cache) }
                 for (i in chunks.indices) {
                     val pcm = next.await()
                     if (i + 1 < chunks.size) next = async { fetch(key, chunks[i + 1]) }
@@ -71,6 +73,25 @@ class Speaker(private val context: Context) {
                 if (isActive) main.post { if (played) onDone() else phoneVoice(clean, onDone) }
             }
         }
+    }
+
+    private fun cacheFile(text: String, chunks: Int): File? =
+        if (chunks == 1 && text.length <= 30) File(context.cacheDir, "voice_${prefs.voiceName}_${text.hashCode()}.pcm") else null
+
+    private fun load(key: String, text: String, cache: File?): ByteArray? {
+        if (cache != null && cache.length() > 0) return try { cache.readBytes() } catch (_: Exception) { null }
+        val pcm = fetch(key, text)
+        if (pcm != null && cache != null) try { cache.writeBytes(pcm) } catch (_: Exception) {}
+        return pcm
+    }
+
+    /** Downloads a short phrase ahead of time so it can be spoken instantly later. */
+    fun prefetch(text: String) {
+        val key = keys.key() ?: return
+        if (!prefs.humanVoice) return
+        val cache = cacheFile(text, 1) ?: return
+        if (cache.length() > 0) return
+        scope.launch { load(key, text, cache) }
     }
 
     fun stop() {

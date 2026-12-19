@@ -52,4 +52,11 @@ class CommandParserTest {
         assertEquals(Command.OpenApp("whatsapp"), parse("open WhatsApp"))
         assertEquals(Command.Unknown, parse("kahani sunao"))
     }
+
+    @Test fun songs() {
+        assertEquals(Command.Spotify("kesariya"), parse("play kesariya"))
+        assertEquals(Command.Spotify("tum hi ho"), parse("Play Tum Hi Ho on Spotify"))
+        assertEquals(Command.Spotify("kesariya"), parse("kesariya song chalao"))
+        assertEquals(Command.Spotify(""), parse("spotify chalao"))
+    }
 }

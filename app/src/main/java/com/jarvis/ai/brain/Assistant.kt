@@ -293,6 +293,7 @@ class Assistant(private val context: Context) {
             "call_contact" -> Command.Call(input.getString("name"))
             "send_whatsapp" -> Command.WhatsApp(input.getString("name"), input.optString("message"))
             "share_media" -> Command.Share(Media.valueOf(input.getString("kind").uppercase()))
+            "play_song" -> Command.Spotify(input.optString("query"))
             "prepare_youtube_upload" ->
                 Command.YouTube(input.getString("title"), input.optString("description"))
             else -> null
@@ -321,6 +322,7 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages need the user to confirm on screen, and WhatsApp messages are never sent for the user: say the message is ready for them to press Send.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
+- To play music, call play_song. Do not claim the song is playing; say you asked Spotify.
 - When the user asks you to remember something, call the remember tool.
 - For a YouTube upload, write a good title and description in the video's language, then call prepare_youtube_upload.
 Current date and time: $now (${TimeZone.getDefault().id}).
@@ -363,6 +365,8 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
                 Triple("kind", "string", "One of: photo, video, any*")))
             .put(tool("prepare_youtube_upload", "Copy a title and description, then let the user pick a video to share to YouTube.",
                 Triple("title", "string", "Video title*"), Triple("description", "string", "Video description")))
+            .put(tool("play_song", "Play a song in the Spotify app. Give the song and artist.",
+                Triple("query", "string", "Song name and artist, as the user said it*")))
             .put(tool("web_search", "Search the live internet with Google and get a short factual answer.",
                 Triple("query", "string", "What to look up, as a clear search question*")))
             .put(tool("remember", "Save a fact about the user for future conversations.",

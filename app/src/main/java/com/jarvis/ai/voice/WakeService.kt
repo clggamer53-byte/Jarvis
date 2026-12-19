@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -77,7 +78,7 @@ class WakeService : Service() {
         alive = true
         WakeStatus.running = true
         WakeStatus.message = "Say \"${Prefs(this).wakePhrase}\""
-        speaker = Speaker(this)
+        speaker = Speaker(this).also { it.prefetch(GREETING) }
         startCapture()
         return START_NOT_STICKY
     }
@@ -216,7 +217,9 @@ class WakeService : Service() {
         if (!alive) return
         getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
-        listenForCommand()
+        val voice = speaker
+        // Say "Yes sir" first, and only start listening once it has finished so JARVIS does not hear itself.
+        if (voice == null) listenForCommand() else voice.speak(GREETING) { listenForCommand() }
     }
 
     private fun listenForCommand() {
@@ -274,9 +277,14 @@ class WakeService : Service() {
                     "Prepared. The user must tap the notification to confirm and finish."
                 } else {
                     var tapped = false
+                    val canOpen = Settings.canDrawOverlays(this@WakeService)
                     val result = PhoneTools(this@WakeService) { intent ->
-                        tapped = true
-                        tapNotification(heard, intent)
+                        if (canOpen) {
+                            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } else {
+                            tapped = true
+                            tapNotification(heard, intent)
+                        }
                     }.run(command)
                     if (tapped) "Prepared. The user must tap the notification to finish." else result
                 }
@@ -334,6 +342,7 @@ class WakeService : Service() {
     companion object {
         const val ACTION_STOP = "com.jarvis.ai.STOP"
         const val EXTRA_COMMAND = "command"
+        private const val GREETING = "Yes sir"
 
         fun start(context: Context) =
             context.startForegroundService(Intent(context, WakeService::class.java))

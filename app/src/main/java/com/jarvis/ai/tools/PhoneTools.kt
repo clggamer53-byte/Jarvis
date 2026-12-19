@@ -42,6 +42,7 @@ class PhoneTools(
                 start(Intent(action(command.page)))
                 "Opened the settings page. You need to make the change yourself."
             }
+            is Command.Spotify -> playSong(command.query)
             // These need confirmation or a file picker, so the screen handles them.
             is Command.Call, is Command.Dial, is Command.WhatsApp, is Command.Share, is Command.YouTube ->
                 error("Handled in JarvisApp")
@@ -51,6 +52,23 @@ class PhoneTools(
         }
     } catch (e: Exception) {
         "That could not be done. No app on this phone can handle it."
+    }
+
+    private fun playSong(query: String): String {
+        val manager = context.packageManager
+        val launcher = manager.getLaunchIntentForPackage("com.spotify.music")
+            ?: return "Spotify is not installed on this phone. Install it from the Play Store, then ask again."
+        if (query.isBlank()) {
+            start(launcher)
+            return "Opening Spotify. Say the song name to play it."
+        }
+        start(
+            Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage("com.spotify.music")
+                .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                .putExtra(android.app.SearchManager.QUERY, query)
+        )
+        return "Asking Spotify to play \"$query\". If Spotify only shows search results, tap the song, because the free Spotify plan limits what other apps can start."
     }
 
     private fun start(intent: Intent) = launch?.invoke(intent) ?: context.startActivity(intent)

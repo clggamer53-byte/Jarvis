@@ -46,6 +46,12 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -71,7 +77,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     CHAT("Chat", Icons.Filled.Email),
     HISTORY("History", Icons.AutoMirrored.Filled.List),
     PRIVACY("Privacy", Icons.Filled.Lock),
-    APPS("Apps", Icons.Filled.Settings)
+    SETTINGS("Settings", Icons.Filled.Settings),
+    APPS("Apps", Icons.Filled.Star)
 }
 
 /** The bottom bar and the screen above it. */
@@ -344,7 +351,12 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
-                Tab.HOME -> HomeScreen(model.listening, model.level, model.status, ::onMicClick) {
+                Tab.HOME -> HomeScreen(model.listening, model.level, model.status, ::onMicClick)
+                Tab.SETTINGS -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ScreenTitle("Settings")
                     WakeCard(
                         running = WakeStatus.running,
                         message = WakeStatus.message,
@@ -392,6 +404,11 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             )
                         }
                     )
+                    OverlayCard(Settings.canDrawOverlays(context)) {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                        )
+                    }
                 }
                 Tab.CHAT -> ChatScreen(model.messages, model.thinking) { text -> submit(text, false) }
                 Tab.HISTORY -> HistoryScreen(model.history)
