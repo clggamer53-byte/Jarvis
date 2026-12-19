@@ -50,6 +50,10 @@ class WakeService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var worker: Thread? = null
     @Volatile private var alive = false
+
+    /** After "Hey Jarvis" the conversation stays open until the user says stop. */
+    private var conversation = false
+    private var silent = 0
     @Volatile private var capturing = false
     private var spotter: KeywordSpotter? = null
     private var lock: VoiceLock? = null
@@ -217,6 +221,8 @@ class WakeService : Service() {
         if (!alive) return
         getSystemService(Vibrator::class.java)
             ?.vibrate(VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+        conversation = true
+        silent = 0
         val voice = speaker
         // Say "Yes sir" first, and only start listening once it has finished so JARVIS does not hear itself.
         if (voice == null) listenForCommand() else voice.speak(GREETING) { listenForCommand() }
@@ -225,6 +231,7 @@ class WakeService : Service() {
     private fun listenForCommand() {
         if (!alive) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            conversation = false
             resume("No speech service found.")
             return
         }
@@ -236,13 +243,14 @@ class WakeService : Service() {
                 if (session != recognizer) return
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 destroyRecognizer()
-                if (heard.isNullOrBlank()) resume("I did not hear anything.") else handle(heard)
+                if (heard.isNullOrBlank()) quiet("I did not hear anything.") else { silent = 0; handle(heard) }
             }
 
             override fun onError(error: Int) {
                 if (session != recognizer) return
                 destroyRecognizer()
-                resume("I did not catch that.")
+                if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) conversation = false
+                quiet("I did not catch that.")
             }
 
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -267,6 +275,12 @@ class WakeService : Service() {
 
     /** Android blocks apps from opening screens on their own, so those steps become a notification tap. */
     private fun handle(heard: String) {
+        if (isStop(heard)) {
+            conversation = false
+            WakeStatus.message = "You: $heard\nConversation ended."
+            say("Okay sir. Say Hey Jarvis whenever you need me.")
+            return
+        }
         WakeStatus.message = "Thinking..."
         scope.launch {
             val reply = assistant.respond(heard) { command ->
@@ -320,9 +334,35 @@ class WakeService : Service() {
         voice.speak(text) { resume(null) }
     }
 
+    private val stopWords = Regex("\\b(stop|ruk|ruko|rukja|bye|bas|exit)\\b|band ho ja|that's all|that is all|रुक|बंद हो|बस")
+
+    /** "Jarvis now stop", "Jarvis ab ruk jao", "stop Jarvis", "ab ruk jao". */
+    private fun isStop(heard: String): Boolean {
+        val t = heard.lowercase().trim()
+        val named = "jarvis" in t || "jarwis" in t || "जार्विस" in t || "जारविस" in t
+        if (named && stopWords.containsMatchIn(t) && t.split(" ").size <= 8) return true
+        return t == "now stop" || t == "ab ruk jao" || t == "ab ruko" || t == "अब रुक जाओ"
+    }
+
+    /** Nothing was said: keep listening, but give up after a while to save the battery. */
+    private fun quiet(note: String) {
+        if (!conversation) { resume(note); return }
+        silent++
+        if (silent >= SILENT_LIMIT) {
+            conversation = false
+            resume("Conversation ended after a long silence. Say Hey Jarvis to start again.")
+        } else {
+            main.postDelayed({ if (alive && conversation) listenForCommand() }, 300)
+        }
+    }
+
     /** Back to waiting for the wake word. */
     private fun resume(note: String?) {
         if (note != null) WakeStatus.message = note
+        if (conversation && alive) {
+            listenForCommand()
+            return
+        }
         if (alive) startCapture()
     }
 
@@ -343,6 +383,7 @@ class WakeService : Service() {
         const val ACTION_STOP = "com.jarvis.ai.STOP"
         const val EXTRA_COMMAND = "command"
         private const val GREETING = "Yes sir"
+        private const val SILENT_LIMIT = 8
 
         fun start(context: Context) =
             context.startForegroundService(Intent(context, WakeService::class.java))
