@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.jarvis.ai.data.Prefs
+import com.jarvis.ai.voice.Speaker
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,6 +126,11 @@ private fun GeminiCard(
     val prefs = Prefs(LocalContext.current)
     var human by remember { mutableStateOf(prefs.humanVoice) }
     var voice by remember { mutableStateOf(prefs.voiceName) }
+    var voiceResult by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val speaker = remember { Speaker(context) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.release() } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Google Gemini (free)", fontSize = 16.sp)
@@ -152,6 +160,22 @@ private fun GeminiCard(
                     onClick = { voice = if (voice == "Charon") "Kore" else "Charon"; prefs.voiceName = voice },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (voice == "Charon") "Voice: male (tap for female)" else "Voice: female (tap for male)") }
+                if (human) {
+                    OutlinedButton(
+                        onClick = {
+                            voiceResult = "Testing..."
+                            Speaker.resetPause()
+                            speaker.speak("Yes sir. This is my natural voice.")
+                            scope.launch {
+                                delay(9000)
+                                voiceResult = if (Speaker.lastIssue.isEmpty()) "Natural voice worked. If you heard the phone voice instead, tell me."
+                                    else "Natural voice failed, using the phone voice. Reason: " + Speaker.lastIssue
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Test human voice") }
+                    if (voiceResult.isNotEmpty()) Text(voiceResult, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                }
                 OutlinedButton(onClick = onTest, modifier = Modifier.fillMaxWidth()) { Text("Test connection") }
                 OutlinedButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) { Text("Remove key") }
             }

@@ -160,14 +160,23 @@ class Speaker(private val context: Context) {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.setRequestProperty("x-goog-api-key", key)
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (connection.responseCode != 200) continue
+                val code = connection.responseCode
+                if (code != 200) {
+                    val detail = try {
+                        JSONObject(connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty())
+                            .getJSONObject("error").optString("message").take(100)
+                    } catch (e: Exception) { "" }
+                    lastIssue = "${TTS_MODELS[index]}: $code $detail".trim()
+                    continue
+                }
                 val reply = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 val data = reply.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
                     .getJSONArray("parts").getJSONObject(0).getJSONObject("inlineData").getString("data")
                 model = index
+                lastIssue = ""
                 return Base64.decode(data, Base64.DEFAULT)
             } catch (e: Exception) {
-                // try the next voice model
+                lastIssue = "${TTS_MODELS[index]}: ${e.javaClass.simpleName}"
             } finally {
                 connection.disconnect()
             }
@@ -206,8 +215,13 @@ class Speaker(private val context: Context) {
     }
 
     private companion object {
-        val TTS_MODELS = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts")
+        val TTS_MODELS = listOf("gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview", "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
         @Volatile var model = 0
         @Volatile var pausedUntil = 0L
+
+        /** What went wrong last time the natural voice was tried (empty if it worked). Shown in Settings. */
+        @Volatile var lastIssue = ""
+
+        fun resetPause() { pausedUntil = 0L }
     }
 }
