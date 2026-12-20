@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.jarvis.ai.ChatMessage
 
 @Composable
-fun ChatScreen(messages: List<ChatMessage>, thinking: Boolean, onSend: (String) -> Unit) {
+fun ChatScreen(messages: List<ChatMessage>, thinking: Boolean, onPhoto: (String) -> Unit, onSend: (String) -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -56,6 +56,10 @@ fun ChatScreen(messages: List<ChatMessage>, thinking: Boolean, onSend: (String) 
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                 maxLines = 4
             )
+            androidx.compose.material3.OutlinedButton(
+                onClick = { onPhoto(draft); draft = "" },
+                modifier = Modifier.padding(end = 6.dp)
+            ) { Text("Photo") }
             Button(
                 onClick = { onSend(draft); draft = "" },
                 enabled = draft.isNotBlank()

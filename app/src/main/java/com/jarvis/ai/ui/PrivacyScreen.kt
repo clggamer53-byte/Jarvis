@@ -44,7 +44,7 @@ fun PrivacyScreen(
         InfoCard(
             "What leaves your phone",
             "When Claude is connected, your typed or spoken command, the last few messages and the facts below are sent through your own proxy to Claude. " +
-                "When Google Gemini is connected, the same data goes straight from your phone to Google, using your own free key. Web searches and the spoken reply text also go to Google; on the free tier Google may use it to improve its products. " +
+                "When Google Gemini is connected, the same data goes straight from your phone to Google, using your own free key. Web searches, photos you choose to ask about, and the spoken reply text also go to Google; on the free tier Google may use it to improve its products. " +
                 "Contacts, phone numbers, photos and files are never sent. Voice recognition uses your phone's speech service (often Google). " +
                 "The wake word and voice matching run on the phone."
         )

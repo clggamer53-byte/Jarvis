@@ -9,6 +9,7 @@ import com.jarvis.ai.tools.Contacts
 import com.jarvis.ai.tools.DeviceTools
 import com.jarvis.ai.tools.JarvisAccess
 import com.jarvis.ai.tools.LocationTools
+import com.jarvis.ai.tools.LifeTools
 import android.content.Intent
 import android.net.Uri
 import com.jarvis.ai.data.MemoryStore
@@ -281,6 +282,30 @@ class Assistant(private val context: Context) {
         when (name) {
             "call_contact" -> return withContext(Dispatchers.IO) { callContact(input) }
             "send_whatsapp" -> return sendWhatsApp(input, executor)
+            "note_add" -> return LifeTools(context).addNote(input.optString("text"), input.optBoolean("todo"))
+            "notes_list" -> return LifeTools(context).listNotes()
+            "note_done" -> return LifeTools(context).changeNote(input.optString("match"), false)
+            "note_delete" -> return LifeTools(context).changeNote(input.optString("match"), true)
+            "save_place" -> return withContext(Dispatchers.IO) { LifeTools(context).savePlace(input.optString("name")) }
+            "find_place" -> return LifeTools(context).findPlace(input.optString("name"))
+            "calendar_add" -> return withContext(Dispatchers.IO) {
+                LifeTools(context).addEvent(input.optString("title"), input.optString("start"), input.optInt("minutes", 60), input.optString("where"))
+            }
+            "calendar_today" -> return withContext(Dispatchers.IO) { LifeTools(context).events() }
+            "send_sms" -> return sendSms(input)
+            "compose_email" -> {
+                val intent = LifeTools(context).emailIntent(input.optString("to"), input.optString("subject"), input.optString("body"))
+                return withContext(Dispatchers.Main) {
+                    executor(Command.OpenIntent(intent, "Opened the email app with the draft. It is NOT sent: the user must press Send."))
+                }
+            }
+            "set_timer" -> {
+                val seconds = input.optInt("seconds", 60)
+                return withContext(Dispatchers.Main) {
+                    executor(Command.OpenIntent(LifeTools(context).timerIntent(seconds, input.optString("label")), "Timer started for $seconds seconds."))
+                }
+            }
+            "morning_brief" -> return withContext(Dispatchers.IO) { morningBrief() }
             "my_location" -> return withContext(Dispatchers.IO) { LocationTools(context).where() }
             "weather" -> return withContext(Dispatchers.IO) { LocationTools(context).weather(input.optString("place")) }
             "route_info" -> return withContext(Dispatchers.IO) { LocationTools(context).routes(input.optString("destination")) }
@@ -324,6 +349,52 @@ class Assistant(private val context: Context) {
             matches.isEmpty() -> null to "There is no contact named \"$name\"."
             matches.size > 1 -> null to "Several contacts match: ${matches.joinToString { it.name }}. Ask the user which one."
             else -> matches[0] to null
+        }
+    }
+
+    private fun morningBrief(): String {
+        val life = LifeTools(context)
+        val parts = mutableListOf<String>()
+        parts.add("WEATHER: " + try { LocationTools(context).weather("") } catch (e: Exception) { "unavailable" })
+        parts.add("CALENDAR: " + try { life.events() } catch (e: Exception) { "unavailable" })
+        val todos = life.openTodos()
+        parts.add("TO-DO: " + todos.ifEmpty { "nothing pending" })
+        val channels = ChannelTools(context)
+        if (channels.list().isNotEmpty()) parts.add("CHANNELS: " + try { channels.report() } catch (e: Exception) { "unavailable" })
+        return parts.joinToString("\n")
+    }
+
+    private suspend fun sendSms(input: JSONObject): String {
+        val message = input.optString("message")
+        val (contact, problem) = withContext(Dispatchers.IO) { pick(input.optString("name")) }
+        if (contact == null) return problem ?: "Contact not found."
+        if (message.isBlank()) return "Error: the SMS is empty."
+        if (!input.optBoolean("confirmed")) {
+            return "Ready: SMS \"$message\" to ${contact.name}. NOT sent yet: read it back and ask the user to say yes. After yes, call again with confirmed=true."
+        }
+        return LifeTools(context).sendSms(contact, message)
+    }
+
+    /** Asks Gemini about a photo the user picked. The photo goes to Google; nothing is saved. */
+    suspend fun askPhoto(jpeg: ByteArray, question: String): String {
+        val key = gemini.key() ?: return "Looking at photos needs the free Google Gemini key in the Apps tab."
+        val q = question.ifBlank { "What is in this photo? Explain briefly and point out anything important." }
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
+                "You are JARVIS. Answer about the photo in the user's language (English, Hindi or Hinglish), in a few short sentences."))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
+                .put(JSONObject().put("text", q))
+                .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg")
+                    .put("data", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)))))))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 700))
+        return try {
+            val parts = withContext(Dispatchers.IO) { postGemini(key, body) }.optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+            val out = StringBuilder()
+            for (i in 0 until parts.length()) out.append(parts.getJSONObject(i).optString("text"))
+            out.toString().trim().ifEmpty { "I could not read that photo." }
+        } catch (e: Exception) {
+            "I could not look at the photo (${e.message})."
         }
     }
 
@@ -410,6 +481,7 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Use tools for phone actions. Never say an action was done unless the tool result says so.
 - Calls and WhatsApp messages: first call the tool WITHOUT confirmed, read back who and what, and ask the user to say yes. Only after a clear yes call it again with confirmed=true. Never set confirmed=true on your own. Say the call or message is being made only if the tool result says so.
 - For location questions use my_location. For weather use the weather tool (it is exact, not web search). For "which route", use route_info to compare, then offer navigate: live traffic is only in Google Maps, and you must say route_info times do not include traffic. For "where is traffic" or road news use web_search. Never invent traffic conditions.
+- For "good morning" or "brief me", call morning_brief and speak a short, friendly summary. For "where is my car" use find_place, then offer navigate. For translations, maths and tip or unit questions, answer directly; for exchange rates use web_search. SMS and email: read back and confirm like WhatsApp; email is only a draft.
 - If asked what is wrong with the phone, call phone_status, explain the real problems in plain words, and fix what you can (set_volume, flashlight, open_settings to the right page). Settings like Wi-Fi, Bluetooth, mobile data, airplane mode and storage cleanup cannot be changed by an app: open the exact settings page and tell the user the one tap they need. Do not claim something is fixed unless you changed it.
 - Phone-call extras: answer_call, end_call work. call_screen_action (hold, add_call, merge) is best-effort: report honestly if it fails.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
@@ -454,6 +526,22 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
                 Triple("name", "string", "Contact name as the user said it, or a number*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
             .put(tool("send_whatsapp", "Send a WhatsApp message to a saved contact. Needs confirmed=true, which you set only after the user said yes to the message you read back.",
                 Triple("name", "string", "Contact name*"), Triple("message", "string", "Message text*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
+            .put(tool("note_add", "Save a note or a to-do item.", Triple("text", "string", "The note*"), Triple("todo", "boolean", "True for a to-do item")))
+            .put(tool("notes_list", "Read out saved notes and to-dos."))
+            .put(tool("note_done", "Mark a to-do as done.", Triple("match", "string", "Words from the item, or its number*")))
+            .put(tool("note_delete", "Delete a note or to-do.", Triple("match", "string", "Words from the item, or its number*")))
+            .put(tool("save_place", "Save the user's current spot under a name, such as where the car is parked.", Triple("name", "string", "Name like car*")))
+            .put(tool("find_place", "Find a saved spot.", Triple("name", "string", "Name like car*")))
+            .put(tool("calendar_add", "Add an event to the calendar. Use the current date and time given above to work out the date.",
+                Triple("title", "string", "Event title*"), Triple("start", "string", "Local start time as yyyy-MM-dd HH:mm*"),
+                Triple("minutes", "integer", "Length in minutes"), Triple("where", "string", "Place")))
+            .put(tool("calendar_today", "List calendar events from now to the end of tomorrow."))
+            .put(tool("send_sms", "Send a text message (SMS) to a saved contact. Needs confirmed=true, set only after the user said yes.",
+                Triple("name", "string", "Contact name*"), Triple("message", "string", "Message*"), Triple("confirmed", "boolean", "True only after the user confirmed")))
+            .put(tool("compose_email", "Open the email app with a draft. The user sends it.",
+                Triple("to", "string", "Email address"), Triple("subject", "string", "Subject*"), Triple("body", "string", "Body*")))
+            .put(tool("set_timer", "Start a countdown timer.", Triple("seconds", "integer", "Length in seconds*"), Triple("label", "string", "Label")))
+            .put(tool("morning_brief", "Collect weather here, today's calendar, pending to-dos and watched YouTube channels for a daily briefing."))
             .put(tool("my_location", "Get where the user is right now: coordinates and street address."))
             .put(tool("weather", "Weather now and the forecast for today and tomorrow. Leave place empty for the user's current location.",
                 Triple("place", "string", "City or area name, or empty for here")))

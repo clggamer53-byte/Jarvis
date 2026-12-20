@@ -223,7 +223,8 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         val phone = listOf(
             Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
             Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS,
-            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR, Manifest.permission.SEND_SMS
         ).filter { !granted(it) }
         if (phone.isNotEmpty()) askPhone.launch(phone.toTypedArray())
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -293,6 +294,31 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
             model.status = "You: $clean\n\n$reply"
             facts = memory.all()
             if (speak) voice.speak(reply)
+        }
+    }
+
+    var photoQuestion by remember { mutableStateOf("") }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && !model.thinking) {
+            val q = photoQuestion
+            model.addUserMessage("[Photo] " + q.ifBlank { "What is in this photo?" })
+            model.thinking = true
+            scope.launch {
+                val jpeg = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                        val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            val scale = 1280f / maxOf(info.size.width, info.size.height)
+                            if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+                            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                        java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+                    } catch (e: Exception) { null }
+                }
+                val reply = if (jpeg == null) "I could not open that photo." else assistant.askPhoto(jpeg, q)
+                model.thinking = false
+                model.addReply("[Photo]", reply)
+            }
         }
     }
 
@@ -433,7 +459,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                         )
                     }
                 }
-                Tab.CHAT -> ChatScreen(model.messages, model.thinking) { text -> submit(text, false) }
+                Tab.CHAT -> ChatScreen(model.messages, model.thinking, onPhoto = { q -> photoQuestion = q; pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { text -> submit(text, false) }
                 Tab.HISTORY -> HistoryScreen(model.history)
                 Tab.PRIVACY -> PrivacyScreen(
                     appLock = appLock,
