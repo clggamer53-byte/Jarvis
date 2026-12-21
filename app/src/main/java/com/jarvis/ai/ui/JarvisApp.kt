@@ -472,7 +472,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                         prefs.briefHour = it
                         com.jarvis.ai.tools.BriefWorker.schedule(context)
                     }
-                    NotificationCard(com.jarvis.ai.tools.JarvisNotifications.enabled(context)) {
+                    if (!com.jarvis.ai.BuildConfig.LITE) NotificationCard(com.jarvis.ai.tools.JarvisNotifications.enabled(context)) {
                         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
                     LocationCard {
@@ -480,7 +480,7 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
                         )
                     }
-                    AccessCard(com.jarvis.ai.tools.JarvisAccess.enabled(context)) {
+                    if (!com.jarvis.ai.BuildConfig.LITE) AccessCard(com.jarvis.ai.tools.JarvisAccess.enabled(context)) {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
                     OverlayCard(Settings.canDrawOverlays(context)) {

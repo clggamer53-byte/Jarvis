@@ -52,16 +52,17 @@ jobs:
           curl -fL --retry 3 -o app/src/main/assets/speaker.onnx $B/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
 
       - name: Test
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle testFullDebugUnitTest --no-daemon
 
       - name: Build
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleFullRelease assembleLiteRelease --no-daemon
 
       - name: Publish APK for download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "jarvis-$GITHUB_RUN_NUMBER.apk"
-          gh release create "build-$GITHUB_RUN_NUMBER" "jarvis-$GITHUB_RUN_NUMBER.apk" \
+          cp app/build/outputs/apk/full/release/app-full-release.apk "jarvis-$GITHUB_RUN_NUMBER.apk"
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk "jarvis-lite-$GITHUB_RUN_NUMBER.apk"
+          gh release create "build-$GITHUB_RUN_NUMBER" "jarvis-$GITHUB_RUN_NUMBER.apk" "jarvis-lite-$GITHUB_RUN_NUMBER.apk" \
             --target "$GITHUB_SHA" --title "JARVIS build $GITHUB_RUN_NUMBER" \
             --notes "Test build from branch $GITHUB_REF_NAME"

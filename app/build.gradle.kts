@@ -38,7 +38,24 @@ android {
         abortOnError = false
     }
 
-    buildFeatures { compose = true }
+    // "lite" leaves out the permissions that Google Play Protect blocks on sideloaded apps
+    // (accessibility, notification access, SMS, call log). Everything else is the same.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "LITE", "false")
+        }
+        create("lite") {
+            dimension = "edition"
+            buildConfigField("boolean", "LITE", "true")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
