@@ -150,3 +150,40 @@ fun LocationCard(onOpenSettings: () -> Unit) {
         }
     }
 }
+
+/** Lets JARVIS read recent notifications when asked. Off until the user turns it on in Android. */
+@Composable
+fun NotificationCard(enabled: Boolean, onOpenSettings: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Read my notifications", fontSize = 16.sp)
+            Text(
+                if (enabled) "On. Ask: Any new messages? JARVIS reads recent notifications only when you ask. They are kept in memory only, never saved."
+                else "Off. Tap the button, choose JARVIS AI and switch it on. If Android says Restricted setting, open Settings > Apps > JARVIS AI > three dots > Allow restricted settings.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Text(if (enabled) "Open notification access" else "Turn on in Android settings")
+            }
+        }
+    }
+}
+
+/** Morning notification with weather, calendar and to-dos. */
+@Composable
+fun BriefCard(hour: Int, onChange: (Int) -> Unit) {
+    val options = listOf(-1, 6, 7, 8, 9)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Text("Morning brief", fontSize = 16.sp)
+            Text(
+                "A notification each morning with the weather, a rain warning, today's events and your to-dos. For the weather, allow Location all the time.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { onChange(options[(options.indexOf(hour) + 1) % options.size]) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (hour < 0) "Off (tap to set 6 AM)" else "Every day at $hour:00 AM (tap to change)") }
+        }
+    }
+}

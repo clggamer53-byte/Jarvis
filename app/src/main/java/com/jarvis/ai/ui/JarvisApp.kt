@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.ai.JarvisViewModel
+import com.jarvis.ai.ChatMessage
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Filled.Home),
@@ -297,6 +298,26 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
         }
     }
 
+    // Chat history is kept encrypted on the phone, and cleared with "Delete everything".
+    val chatFile = remember { com.jarvis.ai.data.SecureFile(context, "chat.bin") }
+    LaunchedEffect(Unit) {
+        try {
+            val saved = org.json.JSONArray(String(chatFile.read() ?: return@LaunchedEffect))
+            if (saved.length() > 0 && model.messages.size <= 1) {
+                model.messages.clear()
+                for (i in 0 until saved.length()) {
+                    val o = saved.getJSONObject(i)
+                    model.messages.add(ChatMessage(o.getString("t"), o.getBoolean("u")))
+                }
+            }
+        } catch (e: Exception) { /* start fresh */ }
+    }
+    LaunchedEffect(model.messages.size) {
+        val array = org.json.JSONArray()
+        model.messages.takeLast(100).forEach { array.put(org.json.JSONObject().put("t", it.text).put("u", it.fromUser)) }
+        chatFile.write(array.toString().toByteArray())
+    }
+
     var photoQuestion by remember { mutableStateOf("") }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && !model.thinking) {
@@ -445,6 +466,15 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             )
                         }
                     )
+                    var briefHour by remember { mutableStateOf(prefs.briefHour) }
+                    BriefCard(briefHour) {
+                        briefHour = it
+                        prefs.briefHour = it
+                        com.jarvis.ai.tools.BriefWorker.schedule(context)
+                    }
+                    NotificationCard(com.jarvis.ai.tools.JarvisNotifications.enabled(context)) {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
                     LocationCard {
                         context.startActivity(
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))

@@ -10,6 +10,8 @@ import com.jarvis.ai.tools.DeviceTools
 import com.jarvis.ai.tools.JarvisAccess
 import com.jarvis.ai.tools.LocationTools
 import com.jarvis.ai.tools.LifeTools
+import com.jarvis.ai.tools.JarvisNotifications
+import com.jarvis.ai.data.Prefs
 import android.content.Intent
 import android.net.Uri
 import com.jarvis.ai.data.MemoryStore
@@ -289,7 +291,18 @@ class Assistant(private val context: Context) {
             "save_place" -> return withContext(Dispatchers.IO) { LifeTools(context).savePlace(input.optString("name")) }
             "find_place" -> return LifeTools(context).findPlace(input.optString("name"))
             "calendar_add" -> return withContext(Dispatchers.IO) {
-                LifeTools(context).addEvent(input.optString("title"), input.optString("start"), input.optInt("minutes", 60), input.optString("where"))
+                LifeTools(context).addEvent(input.optString("title"), input.optString("start"), input.optInt("minutes", 60), input.optString("where"), input.optBoolean("yearly"))
+            }
+            "expense_add" -> return LifeTools(context).addExpense(input.optDouble("amount", 0.0), input.optString("category"), input.optString("note"))
+            "expense_report" -> return LifeTools(context).expenseReport(input.optString("period", "month"))
+            "read_notifications" -> return JarvisNotifications.report(context, input.optString("app"))
+            "read_screen" -> return JarvisAccess.screenText()
+            "media" -> return mediaKey(input.optString("action"))
+            "set_style" -> {
+                val style = input.optString("style").lowercase()
+                if (style !in listOf("friendly", "funny", "formal", "short")) return "Styles are: friendly, funny, formal, short."
+                Prefs(context).style = style
+                return "Style set to $style."
             }
             "calendar_today" -> return withContext(Dispatchers.IO) { LifeTools(context).events() }
             "send_sms" -> return sendSms(input)
@@ -350,6 +363,21 @@ class Assistant(private val context: Context) {
             matches.size > 1 -> null to "Several contacts match: ${matches.joinToString { it.name }}. Ask the user which one."
             else -> matches[0] to null
         }
+    }
+
+    private fun mediaKey(action: String): String {
+        val code = when (action.lowercase()) {
+            "pause", "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "play", "resume" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous", "back" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "toggle" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            else -> return "Media actions: play, pause, next, previous."
+        }
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        return "Sent $action to the music app."
     }
 
     private fun morningBrief(): String {
@@ -472,7 +500,14 @@ class Assistant(private val context: Context) {
     private fun systemPrompt(): String {
         val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
         val facts = memory.all()
+        val style = when (Prefs(context).style) {
+            "funny" -> "Be playful and witty, with light humour."
+            "formal" -> "Be polite and formal, like a butler. Call the user sir."
+            "short" -> "Be extremely brief: one short sentence."
+            else -> "Be warm and friendly."
+        }
         return """
+Personality: $style
 You are JARVIS, a personal voice assistant on the user's Android phone.
 - Reply in the language the user used: English, Hindi (Devanagari), or Hinglish (Hindi in Latin letters).
 - Your replies are spoken aloud. Keep them short and natural, usually one to three sentences. No markdown, lists or emoji, unless the user asks for long content such as a story or a script.
@@ -482,6 +517,7 @@ You are JARVIS, a personal voice assistant on the user's Android phone.
 - Calls and WhatsApp messages: first call the tool WITHOUT confirmed, read back who and what, and ask the user to say yes. Only after a clear yes call it again with confirmed=true. Never set confirmed=true on your own. Say the call or message is being made only if the tool result says so.
 - For location questions use my_location. For weather use the weather tool (it is exact, not web search). For "which route", use route_info to compare, then offer navigate: live traffic is only in Google Maps, and you must say route_info times do not include traffic. For "where is traffic" or road news use web_search. Never invent traffic conditions.
 - For "good morning" or "brief me", call morning_brief and speak a short, friendly summary. For "where is my car" use find_place, then offer navigate. For translations, maths and tip or unit questions, answer directly; for exchange rates use web_search. SMS and email: read back and confirm like WhatsApp; email is only a draft.
+- "Good night": call calendar_today, tell tomorrow's first event, ask if they want an alarm, and offer to lower the media volume. For study help, ask one question at a time, explain wrong answers kindly, and keep score. For expenses call expense_add as soon as they say what they spent. For birthdays use calendar_add with yearly=true. For "read my messages" use read_notifications; for "summarise this page" use read_screen; never read these out unless asked. For music controls use media.
 - If asked what is wrong with the phone, call phone_status, explain the real problems in plain words, and fix what you can (set_volume, flashlight, open_settings to the right page). Settings like Wi-Fi, Bluetooth, mobile data, airplane mode and storage cleanup cannot be changed by an app: open the exact settings page and tell the user the one tap they need. Do not claim something is fixed unless you changed it.
 - Phone-call extras: answer_call, end_call work. call_screen_action (hold, add_call, merge) is best-effort: report honestly if it fails.
 - Never invent phone numbers or contacts. If a request is ambiguous, ask one short question.
@@ -534,7 +570,14 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
             .put(tool("find_place", "Find a saved spot.", Triple("name", "string", "Name like car*")))
             .put(tool("calendar_add", "Add an event to the calendar. Use the current date and time given above to work out the date.",
                 Triple("title", "string", "Event title*"), Triple("start", "string", "Local start time as yyyy-MM-dd HH:mm*"),
-                Triple("minutes", "integer", "Length in minutes"), Triple("where", "string", "Place")))
+                Triple("minutes", "integer", "Length in minutes"), Triple("where", "string", "Place"),
+                Triple("yearly", "boolean", "True for birthdays and yearly events")))
+            .put(tool("expense_add", "Save an expense in rupees.", Triple("amount", "number", "Amount*"), Triple("category", "string", "Like food, travel, bills*"), Triple("note", "string", "What it was for")))
+            .put(tool("expense_report", "Total expenses by category.", Triple("period", "string", "today, week or month*")))
+            .put(tool("read_notifications", "Read the user's recent phone notifications, such as WhatsApp or SMS. Only when asked.", Triple("app", "string", "App name filter, optional")))
+            .put(tool("read_screen", "Read the text on the screen the user is looking at, so you can summarise or explain it. Only when asked."))
+            .put(tool("media", "Control the music or video playing now.", Triple("action", "string", "play, pause, next or previous*")))
+            .put(tool("set_style", "Change how JARVIS talks.", Triple("style", "string", "friendly, funny, formal or short*")))
             .put(tool("calendar_today", "List calendar events from now to the end of tomorrow."))
             .put(tool("send_sms", "Send a text message (SMS) to a saved contact. Needs confirmed=true, set only after the user said yes.",
                 Triple("name", "string", "Contact name*"), Triple("message", "string", "Message*"), Triple("confirmed", "boolean", "True only after the user confirmed")))

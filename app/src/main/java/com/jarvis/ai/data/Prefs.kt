@@ -25,6 +25,16 @@ class Prefs(context: Context) {
         get() = store.getBoolean("overlayasked", false)
         set(value) = store.edit().putBoolean("overlayasked", value).apply()
 
+    /** Hour (0-23) for the morning brief notification, or -1 for off. */
+    var briefHour: Int
+        get() = store.getInt("briefhour", -1)
+        set(value) = store.edit().putInt("briefhour", value).apply()
+
+    /** How JARVIS talks: friendly, funny, formal or short. */
+    var style: String
+        get() = store.getString("style", "friendly") ?: "friendly"
+        set(value) = store.edit().putString("style", value).apply()
+
     /** Natural human voice from Gemini (falls back to the phone voice). */
     var humanVoice: Boolean
         get() = store.getBoolean("human", true)

@@ -80,8 +80,40 @@ class LifeTools(private val context: Context) {
         return "\"$key\" is at ${o.getDouble("lat")},${o.getDouble("lon")}. To walk there, use navigate with destination ${o.getDouble("lat")},${o.getDouble("lon")} and mode walk."
     }
 
+    // ---- Expenses
+    private val expenses = SecureFile(context, "expenses.bin")
+
+    private fun loadExpenses(): JSONArray = try { JSONArray(String(expenses.read() ?: "[]".toByteArray())) } catch (e: Exception) { JSONArray() }
+
+    fun addExpense(amount: Double, category: String, note: String): String {
+        if (amount <= 0) return "Error: the amount must be above zero."
+        val all = loadExpenses()
+        all.put(JSONObject().put("a", amount).put("c", category.lowercase().ifBlank { "other" }).put("n", note).put("t", System.currentTimeMillis()))
+        expenses.write(all.toString().toByteArray())
+        return "Saved: $amount rupees on ${category.ifBlank { "other" }}."
+    }
+
+    /** Totals by category for today, this week or this month. */
+    fun expenseReport(period: String): String {
+        val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
+        when (period.lowercase()) {
+            "week" -> cal.add(Calendar.DAY_OF_YEAR, -6)
+            "month" -> cal.set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val from = cal.timeInMillis
+        val all = loadExpenses()
+        val totals = linkedMapOf<String, Double>()
+        for (i in 0 until all.length()) {
+            val o = all.getJSONObject(i)
+            if (o.getLong("t") >= from) totals[o.getString("c")] = (totals[o.getString("c")] ?: 0.0) + o.getDouble("a")
+        }
+        if (totals.isEmpty()) return "No expenses saved for this period."
+        return "Total ${"%.0f".format(totals.values.sum())} rupees. " + totals.entries.sortedByDescending { it.value }
+            .joinToString(", ") { "${it.key} ${"%.0f".format(it.value)}" }
+    }
+
     // ---- Calendar
-    fun addEvent(title: String, start: String, minutes: Int, where: String): String {
+    fun addEvent(title: String, start: String, minutes: Int, where: String, yearly: Boolean = false): String {
         if (!has(Manifest.permission.WRITE_CALENDAR)) return "I need Calendar permission. Open JARVIS, turn on hands-free once and allow Calendar."
         val begin = try {
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(start)?.time ?: return "Error: bad time."
@@ -102,7 +134,12 @@ class LifeTools(private val context: Context) {
             put(CalendarContract.Events.CALENDAR_ID, id)
             put(CalendarContract.Events.TITLE, title)
             put(CalendarContract.Events.DTSTART, begin)
-            put(CalendarContract.Events.DTEND, begin + minutes.coerceAtLeast(5) * 60_000L)
+            if (yearly) {
+                put(CalendarContract.Events.RRULE, "FREQ=YEARLY")
+                put(CalendarContract.Events.DURATION, "PT1H")
+            } else {
+                put(CalendarContract.Events.DTEND, begin + minutes.coerceAtLeast(5) * 60_000L)
+            }
             put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
             if (where.isNotBlank()) put(CalendarContract.Events.EVENT_LOCATION, where)
             put(CalendarContract.Events.HAS_ALARM, 1)

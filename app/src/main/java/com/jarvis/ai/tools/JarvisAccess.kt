@@ -36,6 +36,22 @@ class JarvisAccess : AccessibilityService() {
         send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    /** The visible text of the current screen, only when the user asks. */
+    fun readScreen(): String {
+        val root = rootInActiveWindow ?: return "I could not see the screen."
+        val out = StringBuilder()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || out.length > 3000 || depth > 25) return
+            if (node.isVisibleToUser) {
+                val t = node.text?.toString() ?: node.contentDescription?.toString()
+                if (!t.isNullOrBlank()) out.append(t.trim()).append('\n')
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return out.toString().trim().ifEmpty { "There is no readable text on this screen." }.take(3000)
+    }
+
     /** Clicks the first button on the current screen whose text or description matches. */
     fun press(labels: List<String>): Boolean {
         val root = rootInActiveWindow ?: return false
@@ -61,6 +77,8 @@ class JarvisAccess : AccessibilityService() {
             val me = ComponentName(context, JarvisAccess::class.java).flattenToString()
             return list.split(':').any { it.equals(me, true) }
         }
+
+        fun screenText(): String = instance?.readScreen() ?: "The JARVIS accessibility helper is off. Turn it on in the Settings tab."
 
         fun pressOnScreen(labels: List<String>): Boolean = instance?.press(labels) ?: false
     }
