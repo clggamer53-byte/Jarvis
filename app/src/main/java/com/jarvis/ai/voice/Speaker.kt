@@ -140,7 +140,7 @@ class Speaker(private val context: Context) {
         for (offset in TTS_MODELS.indices) {
             val index = (model + offset) % TTS_MODELS.size
             val body = JSONObject()
-                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", if (prefs.friendMode) "Say in a warm, caring, natural human tone: $text" else text)))))
                 .put(
                     "generationConfig", JSONObject()
                         .put("responseModalities", JSONArray().put("AUDIO"))

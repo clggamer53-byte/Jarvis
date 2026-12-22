@@ -35,6 +35,11 @@ class Prefs(context: Context) {
         get() = store.getString("style", "friendly") ?: "friendly"
         set(value) = store.edit().putString("style", value).apply()
 
+    /** Friend mode: JARVIS talks like a warm, caring friend and can play roles. */
+    var friendMode: Boolean
+        get() = store.getBoolean("friend", false)
+        set(value) = store.edit().putBoolean("friend", value).apply()
+
     /** Natural human voice from Gemini (falls back to the phone voice). */
     var humanVoice: Boolean
         get() = store.getBoolean("human", true)

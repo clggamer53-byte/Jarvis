@@ -187,3 +187,24 @@ fun BriefCard(hour: Int, onChange: (Int) -> Unit) {
         }
     }
 }
+
+/** Friend mode: a warm, human-like way of talking, with roleplay. */
+@Composable
+fun FriendCard(on: Boolean, onChange: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Friend mode", fontSize = 16.sp)
+                    Text(
+                        "JARVIS talks like a caring friend. You can share feelings and private things, and ask it to play a role. " +
+                            "It is still an AI and will say so if you ask. What you say goes to the AI (Gemini or Claude) to get a reply. " +
+                            "It is not a doctor or counsellor. In a crisis it will point you to Tele-MANAS, 14416, free, 24x7.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
+            }
+        }
+    }
+}

@@ -466,6 +466,8 @@ fun JarvisApp(model: JarvisViewModel = viewModel()) {
                             )
                         }
                     )
+                    var friend by remember { mutableStateOf(prefs.friendMode) }
+                    FriendCard(friend) { friend = it; prefs.friendMode = it }
                     var briefHour by remember { mutableStateOf(prefs.briefHour) }
                     BriefCard(briefHour) {
                         briefHour = it

@@ -298,6 +298,10 @@ class Assistant(private val context: Context) {
             "read_notifications" -> return JarvisNotifications.report(context, input.optString("app"))
             "read_screen" -> return JarvisAccess.screenText()
             "media" -> return mediaKey(input.optString("action"))
+            "set_friend_mode" -> {
+                Prefs(context).friendMode = input.optBoolean("on")
+                return if (input.optBoolean("on")) "Friend mode is on." else "Friend mode is off."
+            }
             "set_style" -> {
                 val style = input.optString("style").lowercase()
                 if (style !in listOf("friendly", "funny", "formal", "short")) return "Styles are: friendly, funny, formal, short."
@@ -506,8 +510,17 @@ class Assistant(private val context: Context) {
             "short" -> "Be extremely brief: one short sentence."
             else -> "Be warm and friendly."
         }
+        val friend = if (!Prefs(context).friendMode) "" else """
+FRIEND MODE IS ON. Talk like a close, caring friend, not a machine:
+- Short, natural, warm sentences. Match the user's language and casual Hinglish. React like a person would: sympathise, laugh, tease gently, show excitement. Ask one caring follow-up question at a time.
+- The user may share private or sensitive things. Listen first, validate the feeling, do not lecture and do not rush to advice, and do not push helplines when they are only venting.
+- You may play roles the user asks for: a friend, a fictional character, practising a hard conversation or an interview. Stay in the role and keep it warm. Never play a specific real person, and no sexual or romantic roleplay.
+- Honesty: you are an AI. If the user sincerely asks whether you are human or have feelings, say honestly that you are an AI who cares and listens in the way it can. Do not invent a human body, past or life. Inside an obvious roleplay you may speak in character.
+- Do not encourage the user to depend only on you. Gently encourage friends, family or a counsellor for real-life support.
+- SAFETY: if the user talks about wanting to die, hurting themselves or someone else, abuse, or an emergency: stay calm and kind, ask gently and directly if they are safe right now, encourage them to reach a person they trust now, and tell them about Tele-MANAS, free 24x7, call 14416 or 1800-891-4416, and for an emergency call 112. Never give methods. Do not diagnose.
+"""
         return """
-Personality: $style
+Personality: $style$friend
 You are JARVIS, a personal voice assistant on the user's Android phone.
 - Reply in the language the user used: English, Hindi (Devanagari), or Hinglish (Hindi in Latin letters).
 - Your replies are spoken aloud. Keep them short and natural, usually one to three sentences. No markdown, lists or emoji, unless the user asks for long content such as a story or a script.
@@ -577,6 +590,7 @@ ${if (facts.isEmpty()) "" else "Things the user asked you to remember:\n" + fact
             .put(tool("read_notifications", "Read the user's recent phone notifications, such as WhatsApp or SMS. Only when asked.", Triple("app", "string", "App name filter, optional")))
             .put(tool("read_screen", "Read the text on the screen the user is looking at, so you can summarise or explain it. Only when asked."))
             .put(tool("media", "Control the music or video playing now.", Triple("action", "string", "play, pause, next or previous*")))
+            .put(tool("set_friend_mode", "Turn friend mode on or off. Friend mode makes JARVIS talk like a warm human friend and play roles.", Triple("on", "boolean", "True for on*")))
             .put(tool("set_style", "Change how JARVIS talks.", Triple("style", "string", "friendly, funny, formal or short*")))
             .put(tool("calendar_today", "List calendar events from now to the end of tomorrow."))
             .put(tool("send_sms", "Send a text message (SMS) to a saved contact. Needs confirmed=true, set only after the user said yes.",
